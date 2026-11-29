@@ -3103,19 +3103,23 @@ class RedisSession(RESTSession):
     used for the storage and loading of sessions, this connection
     is supposed to be permanent and auto-reconnection possible """
 
-    BGSAVE = True
+    BGSAVE = False
     """ The global configuration variable that controls if the
     current Redis infra-structure should trigger a background
-    save (bgsave) operation on each flush """
+    save (bgsave) operation on each flush, disabled by default
+    as each save rewrites the complete dataset to the disk of
+    the Redis server (may be enabled with `SESSION_BGSAVE`) """
 
     @classmethod
-    def load(cls, bgsave=True):
+    def load(cls, bgsave=None):
         super(RedisSession, cls).load()
         import redis
 
         url = colony.conf("REDISTOGO_URL", None)
         if not url:
             raise RuntimeError("invalid Redis URL")
+        if bgsave == None:
+            bgsave = colony.conf("SESSION_BGSAVE", False, cast=bool)
         cls.BGSAVE = bgsave
         cls.REDIS = cls.REDIS or redis.from_url(url)
         cls.REDIS.ping()

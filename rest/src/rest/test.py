@@ -28,6 +28,7 @@ __copyright__ = "Copyright (c) 2008-2024 Hive Solutions Lda."
 __license__ = "Apache License, Version 2.0"
 """ The license for the module """
 
+import sys
 import time
 import pickle
 
@@ -49,6 +50,7 @@ class RESTTest(colony.Test):
             RESTSystemTestCase,
             RESTRequestTestCase,
             RESTSessionTestCase,
+            RESTRedisSessionTestCase,
             CookieTestCase,
             ExceptionsTestCase,
             RegressionTestCase,
@@ -1068,6 +1070,97 @@ class RESTSessionTestCase(colony.ColonyTestCase):
         self.assertEqual(new_session.timeout, 100)
         self.assertEqual(new_session.maximum_timeout, 1000)
         self.assertEqual(new_session.get_attribute("user"), "test")
+
+
+class RESTRedisSessionTestCase(colony.ColonyTestCase):
+    @staticmethod
+    def get_description():
+        return "REST Redis Session test case"
+
+    def setUp(self):
+        colony.ColonyTestCase.setUp(self)
+        self._saved_redis = system.RedisSession.REDIS
+        self._saved_bgsave = system.RedisSession.BGSAVE
+        self._saved_storage = system.RedisSession.STORAGE
+        self._saved_module = sys.modules.get("redis", None)
+        self.redis = mocks.MockRedis()
+        sys.modules["redis"] = mocks.MockRedisModule(self.redis)
+        self._saved_url = colony.conf("REDISTOGO_URL", None)
+        self._saved_session_bgsave = colony.conf("SESSION_BGSAVE", None)
+        colony.conf_s("REDISTOGO_URL", "redis://localhost:6379")
+        colony.conf_r("SESSION_BGSAVE")
+
+    def tearDown(self):
+        system.RedisSession.REDIS = self._saved_redis
+        system.RedisSession.BGSAVE = self._saved_bgsave
+        system.RedisSession.STORAGE = self._saved_storage
+        if self._saved_module:
+            sys.modules["redis"] = self._saved_module
+        else:
+            sys.modules.pop("redis", None)
+        colony.conf_r("REDISTOGO_URL")
+        colony.conf_r("SESSION_BGSAVE")
+        if not self._saved_url == None:
+            colony.conf_s("REDISTOGO_URL", self._saved_url)
+        if not self._saved_session_bgsave == None:
+            colony.conf_s("SESSION_BGSAVE", self._saved_session_bgsave)
+
+    def test_load(self):
+        system.RedisSession.REDIS = None
+        system.RedisSession.load()
+
+        self.assertEqual(system.RedisSession.BGSAVE, False)
+        self.assertEqual(system.RedisSession.REDIS, self.redis)
+        self.assertEqual(self.redis.calls, ["ping"])
+
+    def test_load_bgsave(self):
+        colony.conf_s("SESSION_BGSAVE", "1")
+        system.RedisSession.REDIS = None
+        system.RedisSession.load()
+
+        self.assertEqual(system.RedisSession.BGSAVE, True)
+
+        system.RedisSession.load(bgsave=False)
+
+        self.assertEqual(system.RedisSession.BGSAVE, False)
+
+    def test_load_invalid(self):
+        colony.conf_r("REDISTOGO_URL")
+        system.RedisSession.REDIS = None
+
+        self.assertRaises(RuntimeError, system.RedisSession.load)
+
+    def test_flush(self):
+        system.RedisSession.REDIS = self.redis
+        system.RedisSession.BGSAVE = False
+        session = system.RedisSession(
+            "redis_session", timeout=100, maximum_timeout=1000
+        )
+        session.flush()
+
+        self.assertEqual(self.redis.calls, ["setex"])
+        self.assertEqual(session.is_dirty(), False)
+        self.assertNotEqual(self.redis.get("redis_session"), None)
+
+        session.flush()
+
+        self.assertEqual(self.redis.calls, ["setex"])
+
+    def test_flush_bgsave(self):
+        system.RedisSession.REDIS = self.redis
+        system.RedisSession.BGSAVE = True
+        session = system.RedisSession(
+            "redis_session", timeout=100, maximum_timeout=1000
+        )
+        session.flush()
+
+        self.assertEqual(self.redis.calls, ["setex", "bgsave"])
+
+        self.redis.fail_bgsave = True
+        session.set_attribute("username", "joamag")
+        session.flush()
+
+        self.assertEqual(self.redis.calls, ["setex", "bgsave", "setex", "bgsave"])
 
 
 class CookieTestCase(colony.ColonyTestCase):

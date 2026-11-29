@@ -226,3 +226,40 @@ class MockRPCServicePlugin(object):
     def add_method(self, method, alias=None):
         self._methods.append(method)
         self._methods_alias[method] = alias or []
+
+
+class MockRedis(object):
+    def __init__(self, fail_bgsave=False):
+        self.fail_bgsave = fail_bgsave
+        self.values = {}
+        self.calls = []
+
+    def ping(self):
+        self.calls.append("ping")
+        return True
+
+    def setex(self, name, value=None, time=None):
+        self.calls.append("setex")
+        self.values[name] = value
+
+    def get(self, name):
+        return self.values.get(name, None)
+
+    def delete(self, name):
+        self.values.pop(name, None)
+
+    def bgsave(self):
+        self.calls.append("bgsave")
+        if self.fail_bgsave:
+            raise Exception("Background save already in progress")
+        return True
+
+
+class MockRedisModule(object):
+    def __init__(self, redis):
+        self.redis = redis
+        self.url = None
+
+    def from_url(self, url):
+        self.url = url
+        return self.redis
