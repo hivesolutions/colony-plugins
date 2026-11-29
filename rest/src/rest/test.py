@@ -1085,7 +1085,10 @@ class RESTRedisSessionTestCase(colony.ColonyTestCase):
         self._saved_module = sys.modules.get("redis", None)
         self.redis = mocks.MockRedis()
         sys.modules["redis"] = mocks.MockRedisModule(self.redis)
+        self._saved_url = colony.conf("REDISTOGO_URL", None)
+        self._saved_session_bgsave = colony.conf("SESSION_BGSAVE", None)
         colony.conf_s("REDISTOGO_URL", "redis://localhost:6379")
+        colony.conf_r("SESSION_BGSAVE")
 
     def tearDown(self):
         system.RedisSession.REDIS = self._saved_redis
@@ -1097,6 +1100,10 @@ class RESTRedisSessionTestCase(colony.ColonyTestCase):
             sys.modules.pop("redis", None)
         colony.conf_r("REDISTOGO_URL")
         colony.conf_r("SESSION_BGSAVE")
+        if not self._saved_url == None:
+            colony.conf_s("REDISTOGO_URL", self._saved_url)
+        if not self._saved_session_bgsave == None:
+            colony.conf_s("SESSION_BGSAVE", self._saved_session_bgsave)
 
     def test_load(self):
         system.RedisSession.REDIS = None
