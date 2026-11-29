@@ -51,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+* Redis based sessions no longer make the Redis server save its whole dataset to disk on every session write, which multiplied its disk writes - [hivesolutions/infra-bemisc#113](https://github.com/hivesolutions/infra-bemisc/issues/113)
 * Client errors, such as requests for resources that do not exist, are no longer reported to Sentry - [#38](https://github.com/hivesolutions/colony-plugins/issues/38)
 * Entity logging methods now defer the formatting of the message until it is effectively logged
 * Reading entities is now substantially faster, as the resolution of the relations, of the attributes and of their types is performed once per query instead of once per row
