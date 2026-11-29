@@ -62,7 +62,7 @@ Configures the sessions of the REST layer, and so of every MVC solution: the sto
 | **SESSION_MAX_TIMEOUT** | `int`  | `154828800` | The maximum lifetime in seconds of a session since its creation, whatever its accesses (sixty four times the default timeout).                                                                                                  |
 | **SESSION_FACTOR**      | `int`  | `None`      | The factor applied to `SESSION_TIMEOUT` to obtain the maximum lifetime of a session, overriding `SESSION_MAX_TIMEOUT`.                                                                                                          |
 | **SESSION_KEEP**        | `bool` | `False`     | If the sessions are kept when the MVC service plugins are unloaded in development mode (eg: when the process stops), instead of cleared, as clearing a store shared by other processes (eg: Redis) flushes all of its sessions. |
-| **SESSION_BGSAVE**      | `bool` | `False`     | If the `redis` sessions ask the Redis server to save its whole dataset (`BGSAVE`) after every session write, rewriting its snapshot on disk each time, the server's own persistence (eg: `appendonly`) being enough.            |
+| **SESSION_BGSAVE**      | `bool` | `False`     | If the `redis` sessions ask the Redis server to save its whole dataset (`BGSAVE`) after every session write, only needed when the server persists nothing by itself (no `save` rules and no `appendonly`).                      |
 
 ### HTTP
 

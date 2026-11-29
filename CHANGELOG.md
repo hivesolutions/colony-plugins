@@ -48,6 +48,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * New `SESSION_KEEP` configuration option (default `False`) to keep the sessions in development mode when the MVC service plugins are unloaded, as clearing a store shared by other processes (eg: Redis) flushes all of its sessions - [#73](https://github.com/hivesolutions/colony-plugins/issues/73)
 * Tests for `handle_rest_request()` and `unload_mvc_service_plugin()` in `MVC` covering the clearing of the sessions in development mode - [#73](https://github.com/hivesolutions/colony-plugins/issues/73)
 * Review of every pull request by Claude
+* New `SESSION_BGSAVE` configuration option (default `False`) to have the Redis based sessions make the Redis server save its whole dataset to disk on every session write, as before - [hivesolutions/infra-bemisc#113](https://github.com/hivesolutions/infra-bemisc/issues/113)
+* Tests for the loading and the flushing of the Redis based sessions - [hivesolutions/infra-bemisc#113](https://github.com/hivesolutions/infra-bemisc/issues/113)
 
 ### Changed
 
