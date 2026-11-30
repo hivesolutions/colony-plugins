@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+* The encoding of the database can now be retrieved as named by the database itself - [#83](https://github.com/hivesolutions/colony-plugins/issues/83)
 * Private entity fields (eg: secrets), left out of the maps of the entities unless explicitly requested by name, and never filtered or sorted by the requests - [hivesolutions/omni#453](https://github.com/hivesolutions/omni/issues/453)
 * Error reporting to Sentry for any MVC based solution, covering controllers, the HTTP stack and background tasks - [#38](https://github.com/hivesolutions/colony-plugins/issues/38)
 * Request, user and breadcrumb context in the reported errors, with sensitive values withheld unless explicitly enabled - [#38](https://github.com/hivesolutions/colony-plugins/issues/38)
@@ -53,6 +54,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+* Case insensitive searches on MySQL and MariaDB databases now follow the collation of the database and use its indexes, making the prefix searches several hundred times faster on large tables - [#83](https://github.com/hivesolutions/colony-plugins/issues/83)
+* Failing queries on MySQL and MariaDB databases are no longer repeated, unless the connection to the database was lost - [#83](https://github.com/hivesolutions/colony-plugins/issues/83)
 * Redis based sessions no longer make the Redis server save its whole dataset to disk on every session write, which multiplied its disk writes - [hivesolutions/infra-bemisc#113](https://github.com/hivesolutions/infra-bemisc/issues/113)
 * Client errors, such as requests for resources that do not exist, are no longer reported to Sentry - [#38](https://github.com/hivesolutions/colony-plugins/issues/38)
 * Entity logging methods now defer the formatting of the message until it is effectively logged
@@ -72,6 +75,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+* Texts with emoji can now be saved and searched on MySQL and MariaDB databases, instead of failing or being stored as question marks - [#83](https://github.com/hivesolutions/colony-plugins/issues/83)
+* Lost connections to MySQL and MariaDB databases are now replaced by new ones, instead of failing the query that found them lost - [#83](https://github.com/hivesolutions/colony-plugins/issues/83)
 * Listing filters of JSON requests now include the filters of their JSON data once it's read (eg: the ones set by the controllers), together with the ones of the query string
 * JSON requests without a body are now read as empty data instead of failing
 * Listing filters given as a single value of the query string no longer fail the request
