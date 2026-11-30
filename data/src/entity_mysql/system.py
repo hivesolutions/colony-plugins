@@ -788,12 +788,13 @@ class MySQLEngine(object):
 
     def _is_collate_of(self, collate, encoding):
         # retrieves the character set of the collation from the prefix
-        # of its name and compares it with the provided one, resolving
-        # the legacy names of both (eg: utf8 as utf8mb3), the collations
-        # with no character set in their name (eg: uca1400_ai_ci) being
-        # of any of the unicode character sets
-        charset = collate.split("_", 1)[0]
+        # of its name and compares it with the provided one, ignoring the
+        # case (as MySQL does) and resolving the legacy names of both (eg:
+        # utf8 as utf8mb3), the collations with no character set in their
+        # name (eg: uca1400_ai_ci) being of any of the unicode character sets
+        charset = collate.split("_", 1)[0].lower()
         charset = CHARSET_ALIAS.get(charset, charset)
+        encoding = encoding.lower()
         encoding = CHARSET_ALIAS.get(encoding, encoding)
         if charset == "uca1400":
             return encoding in UNICODE_CHARSETS

@@ -354,7 +354,8 @@ class EntityManagerBaseTestCase(colony.ColonyTestCase):
         # the one of the database as named by MySQL (eg: utf8mb4), that the
         # unicode ones are represented as utf8 (understood by Python) and that
         # the connection uses that encoding, never the utf8 alias of utf8mb4
-        # (the legacy name of utf8mb3, read as such by the server)
+        # (the legacy name of utf8mb3, read as such by the server, the older
+        # ones, eg: MariaDB < 10.6, reporting utf8mb3 as utf8)
         db_encoding = colony.conf("DB_ENCODING")
         result_set = self.entity_manager.execute(
             "select default_character_set_name from information_schema.schemata where schema_name = database()"
@@ -365,8 +366,10 @@ class EntityManagerBaseTestCase(colony.ColonyTestCase):
             "utf8" if encoding_raw in ("utf8mb3", "utf8mb4") else encoding_raw,
         )
         result_set = self.entity_manager.execute("select @@character_set_connection")
-        self.assertEqual(
-            result_set[0][0], "utf8mb3" if encoding_raw == "utf8" else encoding_raw
+        self.assertTrue(
+            result_set[0][0] in ("utf8", "utf8mb3")
+            if encoding_raw in ("utf8", "utf8mb3")
+            else result_set[0][0] == encoding_raw
         )
 
         # forces the encoding of the configuration to the one of another
@@ -385,7 +388,7 @@ class EntityManagerBaseTestCase(colony.ColonyTestCase):
                 )
                 self.assertEqual(entity_manager.get_database_encoding(), "utf8")
                 result_set = entity_manager.execute("select @@character_set_connection")
-                self.assertEqual(result_set[0][0], "utf8mb3")
+                self.assertTrue(result_set[0][0] in ("utf8", "utf8mb3"))
             finally:
                 entity_manager.close()
         finally:
@@ -474,11 +477,16 @@ class EntityManagerBaseTestCase(colony.ColonyTestCase):
                 entity_manager.close()
 
             # verifies that a collation of the character set of the connection
-            # set in the configuration is used as it is
+            # set in the configuration is used as it is, whatever the case of
+            # its name (ignored by MySQL)
             self.assertEqual(resolve(collate=encoding + "_bin"), encoding + "_bin")
             self.assertEqual(
                 resolve(insensitive_collate=encoding + "_general_ci"),
                 encoding + "_general_ci",
+            )
+            self.assertEqual(
+                resolve(insensitive_collate=(encoding + "_general_ci").upper()),
+                (encoding + "_general_ci").upper(),
             )
 
             # verifies that a collation with no character set in its name (eg:
