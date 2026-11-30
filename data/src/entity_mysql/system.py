@@ -84,6 +84,17 @@ names of the MySQL character sets and their current names, used
 to compare the character set of a collation with the one of the
 connection (eg: utf8_general_ci is a collation of utf8mb3) """
 
+CHARSET_LEGACY = dict(utf8mb3="utf8")
+""" A map that establish a relation between the current names of
+the MySQL character sets and their legacy names, the ones used in
+the connection as understood by every driver (eg: PyMySQL < 1.1,
+the one of Python 2.7, doesn't know utf8mb3) and server """
+
+UNICODE_CHARSETS = ("utf8mb3", "utf8mb4", "ucs2", "utf16", "utf32")
+""" The sequence of the MySQL unicode character sets, the ones of
+the collations with no character set in their name (eg: the
+uca1400_ai_ci collation of MariaDB) """
+
 
 class EntityMySQL(colony.System):
     """
@@ -173,11 +184,14 @@ class MySQLEngine(object):
         return collation
 
     def get_insensitive_collate(self):
-        # checks if the current engine already contains the insensitive
+        # checks if the current connection already contains the insensitive
         # collation set (resolved before) for such cases the retrieval is
-        # immediate, as it's used by every case insensitive filter
-        if hasattr(self, "_insensitive_collate"):
-            return self._insensitive_collate
+        # immediate, as it's used by every case insensitive filter, note that
+        # a new connection (eg: to another database) resolves it again
+        connection = self.entity_manager.get_connection()
+        _connection = connection._connection
+        if hasattr(_connection, "_insensitive_collate"):
+            return _connection._insensitive_collate
 
         # retrieves the character set of the connection (the one of the
         # database) and uses the default collation of the database as the
@@ -191,6 +205,12 @@ class MySQLEngine(object):
             "_ci"
         )
         db_default = collation if is_default else encoding + "_general_ci"
+
+        # names the default collation by the legacy name of its character
+        # set (eg: utf8_general_ci), the one used in the connection, so that
+        # both are read the same way by the server (eg: utf8 as utf8mb3)
+        charset, _separator, name = db_default.partition("_")
+        db_default = CHARSET_LEGACY.get(charset, charset) + "_" + name
 
         # retrieves the insensitive collation from the configuration, using
         # the default one as fallback, an (explicitly) empty value leaving
@@ -211,9 +231,9 @@ class MySQLEngine(object):
             )
             db_insensitive_collate = db_default
 
-        # caches the insensitive collation into the current engine (no
-        # need to resolve it again) then returns it to the caller
-        self._insensitive_collate = db_insensitive_collate
+        # caches the insensitive collation into the current connection
+        # (no need to resolve it again) then returns it to the caller
+        _connection._insensitive_collate = db_insensitive_collate
         return db_insensitive_collate
 
     def apply_types(self, types_map):
@@ -769,10 +789,14 @@ class MySQLEngine(object):
     def _is_collate_of(self, collate, encoding):
         # retrieves the character set of the collation from the prefix
         # of its name and compares it with the provided one, resolving
-        # the legacy names of both (eg: utf8 as utf8mb3)
+        # the legacy names of both (eg: utf8 as utf8mb3), the collations
+        # with no character set in their name (eg: uca1400_ai_ci) being
+        # of any of the unicode character sets
         charset = collate.split("_", 1)[0]
         charset = CHARSET_ALIAS.get(charset, charset)
         encoding = CHARSET_ALIAS.get(encoding, encoding)
+        if charset == "uca1400":
+            return encoding in UNICODE_CHARSETS
         return charset == encoding
 
     def _index_query(self, entity_class, attribute_name, index_type="hash"):
@@ -1048,13 +1072,15 @@ class MySQLConnection(object):
             # retrieves the encoding in use by the database, as named by
             # MySQL (eg: utf8mb4, never aliased as utf8, read as utf8mb3 by
             # the server), and then uses it as the character set to be used
-            # in the communication with the database server, note that a
-            # verification is previously done to ensure that the method
-            # exists avoiding possible issues with the character setting
+            # in the communication with the database server, under its legacy
+            # name if any (eg: utf8 for utf8mb3, unknown to older drivers),
+            # note that a verification is previously done to ensure that the
+            # method exists avoiding possible issues with the character setting
             # operation (set charset being the legacy name of the method)
             has_charset = hasattr(connection, "set_charset")
             has_character_set = hasattr(connection, "set_character_set")
             encoding = self.get_database_encoding(alias=False)
+            encoding = CHARSET_LEGACY.get(encoding, encoding)
             if has_character_set and encoding:
                 connection.set_character_set(encoding)
             elif has_charset and encoding:

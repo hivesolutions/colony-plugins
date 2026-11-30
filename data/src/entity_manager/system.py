@@ -529,7 +529,9 @@ class EntityManager(object):
 
         if not hasattr(self.engine, "get_database_encoding"):
             return None
-        return self.engine.get_database_encoding(alias=alias)
+        if alias:
+            return self.engine.get_database_encoding()
+        return self.engine.get_database_encoding(alias=False)
 
     def get_insensitive_collate(self):
         """
