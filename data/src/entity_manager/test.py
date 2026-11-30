@@ -334,6 +334,176 @@ class EntityManagerBaseTestCase(colony.ColonyTestCase):
         result_set = self.entity_manager.execute(SERVER_VERSION_QUERIES[engine])
         self.assertEqual(server_version, result_set[0][0])
 
+    def test_get_database_encoding(self):
+        # retrieves the encoding of the database through the entity
+        # manager, both in its standard (Python) representation and as
+        # named by the database itself (no alias resolution)
+        encoding = self.entity_manager.get_database_encoding()
+        encoding_raw = self.entity_manager.get_database_encoding(alias=False)
+        self.assertNotEqual(encoding, None)
+        self.assertNotEqual(encoding_raw, None)
+
+        # the encoding aliases are only defined by the MySQL engine, under
+        # the other engines both representations are the same
+        engine = self.entity_manager.engine.get_engine_name()
+        if not engine == "mysql":
+            self.assertEqual(encoding, encoding_raw)
+            return
+
+        # verifies that the encoding is the one of the database as named by
+        # MySQL (eg: utf8mb4), that the unicode ones are represented as utf8
+        # (understood by Python) and that the connection uses the encoding of
+        # the database, never the utf8 alias (read as utf8mb3 by the server)
+        result_set = self.entity_manager.execute(
+            "select default_character_set_name from information_schema.schemata where schema_name = database()"
+        )
+        self.assertEqual(encoding_raw, result_set[0][0])
+        self.assertEqual(
+            encoding,
+            "utf8" if encoding_raw in ("utf8mb3", "utf8mb4") else encoding_raw,
+        )
+        result_set = self.entity_manager.execute("select @@character_set_connection")
+        self.assertEqual(result_set[0][0], encoding_raw)
+
+        # saves the global encoding of the configuration, as it's going
+        # to be forced to the one of another character set
+        db_encoding = colony.conf("DB_ENCODING")
+        colony.conf_s("DB_ENCODING", "utf8mb3")
+
+        try:
+            # opens a data source with the forced encoding and verifies that
+            # it's the one used by its connection, its standard (Python)
+            # representation being resolved as the one of the database
+            entity_manager = self.plugin.system.load_entity_manager("mysql")
+            entity_manager.open(start=False)
+            try:
+                self.assertEqual(
+                    entity_manager.get_database_encoding(alias=False), "utf8mb3"
+                )
+                self.assertEqual(entity_manager.get_database_encoding(), "utf8")
+                result_set = entity_manager.execute("select @@character_set_connection")
+                self.assertEqual(result_set[0][0], "utf8mb3")
+            finally:
+                entity_manager.close()
+        finally:
+            # restores the global encoding of the configuration so that
+            # no state leaks into the other tests
+            if db_encoding == None:
+                colony.conf_r("DB_ENCODING")
+            else:
+                colony.conf_s("DB_ENCODING", db_encoding)
+
+    def test_get_insensitive_collate(self):
+        # the case insensitive collation is only resolved from the one of
+        # the database by the MySQL engine, the other engines use the one
+        # of the configuration (eg: nocase for SQLite) or none at all
+        if not self.entity_manager.engine.get_engine_name() == "mysql":
+            return
+
+        # retrieves the character set and the default collation of the
+        # database, the one of the columns created without a collation
+        encoding = self.entity_manager.get_database_encoding(alias=False)
+        result_set = self.entity_manager.execute(
+            "select default_collation_name from information_schema.schemata where schema_name = database()"
+        )
+        collation = result_set[0][0]
+        database = self.entity_manager.execute("select database()")[0][0]
+
+        # saves the global collations and encoding of the configuration, as
+        # they're going to be changed for each of the cases verified next
+        db_collate = colony.conf("DB_COLLATE")
+        db_insensitive_collate = colony.conf("DB_INSENSITIVE_COLLATE")
+        db_encoding = colony.conf("DB_ENCODING")
+
+        def resolve(collate=None, insensitive_collate=None, encoding=None):
+            # sets (or removes) the values of the configuration and resolves
+            # the insensitive collation through a new data source, as the
+            # resolution is cached by the engine of the data source
+            for name, value in (
+                ("DB_COLLATE", collate),
+                ("DB_INSENSITIVE_COLLATE", insensitive_collate),
+                ("DB_ENCODING", encoding),
+            ):
+                if value == None:
+                    colony.conf_r(name)
+                else:
+                    colony.conf_s(name, value)
+            entity_manager = self.plugin.system.load_entity_manager("mysql")
+            entity_manager.open(start=False)
+            try:
+                return entity_manager.get_insensitive_collate()
+            finally:
+                entity_manager.close()
+
+        try:
+            # verifies that the default insensitive collation is the one of
+            # the database (case insensitive), so that the filters compare as
+            # the columns do and use their indexes
+            self.assertTrue(collation.endswith("_ci"))
+            self.assertEqual(resolve(), collation)
+
+            # verifies that the insensitive collation is resolved once by
+            # the data source (used by every case insensitive filter), the
+            # changes in the configuration being used by new data sources
+            insensitive_collate = self.entity_manager.get_insensitive_collate()
+            colony.conf_s("DB_COLLATE", encoding + "_bin")
+            self.assertEqual(
+                self.entity_manager.get_insensitive_collate(), insensitive_collate
+            )
+
+            # verifies that a collation of the character set of the connection
+            # set in the configuration is used as it is
+            self.assertEqual(resolve(collate=encoding + "_bin"), encoding + "_bin")
+            self.assertEqual(
+                resolve(insensitive_collate=encoding + "_general_ci"),
+                encoding + "_general_ci",
+            )
+
+            # verifies that a collation of another character set, refused by
+            # MySQL in every filter, is replaced by the default one, the
+            # legacy utf8 name being the one of the utf8mb3 character set
+            self.assertEqual(resolve(collate="latin1_swedish_ci"), collation)
+            self.assertEqual(
+                resolve(insensitive_collate="utf8_general_ci"),
+                ("utf8_general_ci" if encoding in ("utf8", "utf8mb3") else collation),
+            )
+
+            # verifies that an empty collation in the configuration leaves the
+            # collation out of the case insensitive filters
+            self.assertEqual(resolve(collate=""), None)
+            self.assertEqual(resolve(insensitive_collate=""), None)
+
+            # verifies that under a forced encoding of another character set
+            # the general collation of that character set is used, as the one
+            # of the database is not valid for the connection
+            if not encoding == "utf8mb3":
+                self.assertEqual(resolve(encoding="utf8mb3"), "utf8mb3_general_ci")
+
+            # changes the default collation of the database to a case sensitive
+            # one and verifies that the general (insensitive) collation of the
+            # character set is used instead
+            self.entity_manager.execute(
+                "alter database %s collate %s_bin" % (database, encoding)
+            )
+            try:
+                self.assertEqual(resolve(), encoding + "_general_ci")
+            finally:
+                self.entity_manager.execute(
+                    "alter database %s collate %s" % (database, collation)
+                )
+        finally:
+            # restores the global collations and encoding of the configuration
+            # so that no state leaks into the other tests
+            for name, value in (
+                ("DB_COLLATE", db_collate),
+                ("DB_INSENSITIVE_COLLATE", db_insensitive_collate),
+                ("DB_ENCODING", db_encoding),
+            ):
+                if value == None:
+                    colony.conf_r(name)
+                else:
+                    colony.conf_s(name, value)
+
     def test_create(self):
         # creates the complete set of entities existent in the current
         # mocks bundle set (this should take a while)
@@ -3447,6 +3617,44 @@ class EntityManagerBaseTestCase(colony.ColonyTestCase):
         saved_person = self.entity_manager.get(mocks.Person, 1)
         self.assertNotEqual(saved_person, None)
         self.assertEqual(saved_person.name, colony.legacy.u("José Магалхес 学生"))
+
+        # the characters outside of the basic multilingual plane (four bytes
+        # in UTF-8) are invalid in the utf8mb3 character set of MySQL, that
+        # is not able to persist them nor to compare them (legacy databases)
+        encoding = self.entity_manager.get_database_encoding(alias=False)
+        if encoding in ("utf8", "utf8mb3"):
+            return
+
+        # creates a person with a character outside of the basic multilingual
+        # plane, persisted only under a connection of its character set
+        person = mocks.Person()
+        person.object_id = 2
+        person.name = colony.legacy.u("José 😀")
+        self.entity_manager.save(person)
+
+        # retrieves the person and verifies that the name is persisted
+        # and retrieved without any loss of characters
+        saved_person = self.entity_manager.get(mocks.Person, 2)
+        self.assertNotEqual(saved_person, None)
+        self.assertEqual(saved_person.name, colony.legacy.u("José 😀"))
+
+        # finds the person by its complete name (equals filter) and by the
+        # character itself (case insensitive like filter, with the collation)
+        # and verifies that it's the one retrieved in both cases
+        for filter_type, value in (
+            ("equals", colony.legacy.u("José 😀")),
+            ("like", colony.legacy.u("😀")),
+        ):
+            persons = self.entity_manager.find(
+                mocks.Person,
+                dict(
+                    filters=[
+                        dict(type=filter_type, fields=[dict(name="name", value=value)])
+                    ]
+                ),
+            )
+            self.assertEqual(len(persons), 1)
+            self.assertEqual(persons[0].object_id, 2)
 
     def test_find_with_set(self):
         # creates the required entity classes in the data source

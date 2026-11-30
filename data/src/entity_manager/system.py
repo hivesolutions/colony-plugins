@@ -510,7 +510,7 @@ class EntityManager(object):
 
         return self.engine.get_database_size()
 
-    def get_database_encoding(self):
+    def get_database_encoding(self, alias=True):
         """
         Retrieves the encoding (character set) used by the underlying
         database for storing and retrieving text data.
@@ -519,13 +519,17 @@ class EntityManager(object):
         different database systems (e.g., utf8, utf8mb4 for MySQL,
         utf-8 for SQLite).
 
+        :type alias: bool
+        :param alias: If the encoding should be resolved into its
+        standard (Python) representation (e.g., utf8 for utf8mb4 in
+        MySQL), instead of the name used by the database itself.
         :rtype: String
         :return: The database encoding/character set name.
         """
 
         if not hasattr(self.engine, "get_database_encoding"):
             return None
-        return self.engine.get_database_encoding()
+        return self.engine.get_database_encoding(alias=alias)
 
     def get_insensitive_collate(self):
         """

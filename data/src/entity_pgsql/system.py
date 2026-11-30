@@ -132,7 +132,7 @@ class PgSQLEngine(object):
             cursor.close()
         return result
 
-    def get_database_encoding(self):
+    def get_database_encoding(self, alias=True):
         connection = self.entity_manager.get_connection()
         _connection = connection._connection
         encoding = _connection.get_database_encoding()

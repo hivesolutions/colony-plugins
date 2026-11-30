@@ -101,7 +101,7 @@ class SQLiteEngine(object):
         # size of the database "view"
         return file_size
 
-    def get_database_encoding(self):
+    def get_database_encoding(self, alias=True):
         return "utf-8"
 
     def get_insensitive_collate(self):
