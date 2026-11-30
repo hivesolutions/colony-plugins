@@ -3656,6 +3656,66 @@ class EntityManagerBaseTestCase(colony.ColonyTestCase):
             self.assertEqual(len(persons), 1)
             self.assertEqual(persons[0].object_id, 2)
 
+    def test_execute_failed(self):
+        # the execution of the failing queries is only retried by the
+        # MySQL engine, in case of a connection related error
+        if not self.entity_manager.engine.get_engine_name() == "mysql":
+            return
+
+        # opens a new data source (with no transaction pending) and replaces
+        # the execution of the queries by its engine by one that records
+        # the executed queries, the retries included
+        entity_manager = self.plugin.system.load_entity_manager("mysql")
+        entity_manager.open(start=False)
+        engine = entity_manager.engine
+        execute_query = engine.execute_query
+        queries = []
+
+        def _execute_query(query, *args, **kwargs):
+            queries.append(query)
+            return execute_query(query, *args, **kwargs)
+
+        engine.execute_query = _execute_query
+
+        try:
+            # runs a query that fails with an operational error that is not
+            # connection related (collation of another character set) and
+            # verifies that it's executed once, as any retry would fail the
+            # same way (eg: illegal mix of collations, interrupted query)
+            try:
+                entity_manager.execute("select _utf8mb4'a' collate latin1_swedish_ci")
+                error = None
+            except Exception as exception:
+                error = exception
+            self.assertNotEqual(error, None)
+            self.assertEqual(error.args[0], 1253)
+            self.assertEqual(len(queries), 1)
+        finally:
+            entity_manager.close()
+
+    def test_execute_lost_connection(self):
+        # the lost connections are only re-opened (and their queries
+        # retried) by the MySQL engine
+        if not self.entity_manager.engine.get_engine_name() == "mysql":
+            return
+
+        # opens a new data source (with no transaction pending) and retrieves
+        # the identifier of its connection in the database server
+        entity_manager = self.plugin.system.load_entity_manager("mysql")
+        entity_manager.open(start=False)
+
+        try:
+            connection_id = entity_manager.execute("select connection_id()")[0][0]
+
+            # kills the connection of the data source (as the server would on
+            # a timeout or a restart) and verifies that the next query is
+            # executed (retried) through a new connection
+            self.entity_manager.execute("kill connection %d" % connection_id)
+            result_set = entity_manager.execute("select connection_id()")
+            self.assertNotEqual(result_set[0][0], connection_id)
+        finally:
+            entity_manager.close()
+
     def test_find_with_set(self):
         # creates the required entity classes in the data source
         self.entity_manager.create(mocks.Person)

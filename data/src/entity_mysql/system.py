@@ -565,10 +565,14 @@ class MySQLEngine(object):
                 )
 
             # in case there's no transaction pending (in the middle of
-            # execution) tries to re-execute the query otherwise raises
-            # an error, indicating the issue with the query
-            if is_valid and retries:
-                return self.execute_query(query, cursor=cursor, retries=retries - 1)
+            # execution) and the connection was lost (and re-opened) tries
+            # to re-execute the query with a new cursor, as the current one
+            # belongs to the closed connection, otherwise raises an error,
+            # indicating the issue with the query, as any other error (eg:
+            # interrupted query, illegal mix of collations) would repeat
+            if is_valid and code in CONNECTION_ERRORS and retries:
+                cursor.close()
+                return self.execute_query(query, retries=retries - 1)
             # otherwise closes the current cursor and re-raises the exception
             # to the upper layer (for proper handling)
             else:
