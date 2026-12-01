@@ -554,9 +554,10 @@ class EntityManager(object):
     def get_connection_charset(self):
         """
         Retrieves the character set and the collation used by the
-        connection to the database, the ones in which the queries are
-        sent (e.g., the character_set_connection of MySQL, the results
-        having a character set of their own).
+        connection to the database, the ones of its session (e.g., the
+        character_set_connection of MySQL, to which the server converts
+        the queries sent in the character_set_client, the results having
+        a character set of their own).
 
         The values are engine-specific (e.g., utf8mb4 and
         utf8mb4_uca1400_ai_ci for MySQL, UTF8 and the collation of the
