@@ -206,12 +206,6 @@ class MySQLEngine(object):
         )
         db_default = collation if is_default else encoding + "_general_ci"
 
-        # names the default collation by the legacy name of its character
-        # set (eg: utf8_general_ci), the one used in the connection, so that
-        # both are read the same way by the server (eg: utf8 as utf8mb3)
-        charset, _separator, name = db_default.partition("_")
-        db_default = CHARSET_LEGACY.get(charset, charset) + "_" + name
-
         # retrieves the insensitive collation from the configuration, using
         # the default one as fallback, an (explicitly) empty value leaving
         # the collation out of the case insensitive filters
@@ -230,6 +224,13 @@ class MySQLEngine(object):
                 % (ENGINE_NAME, db_insensitive_collate, encoding, db_default)
             )
             db_insensitive_collate = db_default
+
+        # names the collation (default or configured) by the legacy name of
+        # its character set (eg: utf8_general_ci), the one used in the
+        # connection, so that both are read the same way by the server (eg:
+        # utf8 as utf8mb3, or as utf8mb4 without UTF8_IS_UTF8MB3 in old mode)
+        if db_insensitive_collate:
+            db_insensitive_collate = self._legacy_collate(db_insensitive_collate)
 
         # caches the insensitive collation into the current connection
         # (no need to resolve it again) then returns it to the caller
@@ -806,6 +807,14 @@ class MySQLEngine(object):
         if charset == "uca1400":
             return encoding in UNICODE_CHARSETS
         return charset == encoding
+
+    def _legacy_collate(self, collate):
+        # names the collation by the legacy name of its character set (eg:
+        # utf8_general_ci for utf8mb3_general_ci), ignoring the case of its
+        # name, the collations of the other character sets being kept as is
+        charset, separator, name = collate.partition("_")
+        charset = CHARSET_LEGACY.get(charset.lower(), charset)
+        return charset + separator + name
 
     def _index_query(self, entity_class, attribute_name, index_type="hash"):
         # retrieves the associated table name

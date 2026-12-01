@@ -353,9 +353,10 @@ class EntityManagerBaseTestCase(colony.ColonyTestCase):
         # verifies that the encoding is the one of the configuration, or else
         # the one of the database as named by MySQL (eg: utf8mb4), that the
         # unicode ones are represented as utf8 (understood by Python) and that
-        # the connection uses that encoding, never the utf8 alias of utf8mb4
-        # (the legacy name of utf8mb3, read as such by the server, the older
-        # ones, eg: MariaDB < 10.6, reporting utf8mb3 as utf8)
+        # the connection uses that encoding, never the utf8 alias of utf8mb4,
+        # utf8mb3 being sent under its legacy utf8 name, read by the server as
+        # its own utf8 (eg: utf8mb3, utf8 for the older servers, or utf8mb4
+        # without UTF8_IS_UTF8MB3 in the old mode of MariaDB)
         db_encoding = colony.conf("DB_ENCODING")
         result_set = self.entity_manager.execute(
             "select default_character_set_name from information_schema.schemata where schema_name = database()"
@@ -365,11 +366,13 @@ class EntityManagerBaseTestCase(colony.ColonyTestCase):
             encoding,
             "utf8" if encoding_raw in ("utf8mb3", "utf8mb4") else encoding_raw,
         )
-        result_set = self.entity_manager.execute("select @@character_set_connection")
-        self.assertTrue(
-            result_set[0][0] in ("utf8", "utf8mb3")
-            if encoding_raw in ("utf8", "utf8mb3")
-            else result_set[0][0] == encoding_raw
+        result_set = self.entity_manager.execute(
+            "select @@character_set_connection, charset(convert('a' using utf8))"
+        )
+        connection_charset, utf8_charset = result_set[0]
+        self.assertEqual(
+            connection_charset,
+            utf8_charset if encoding_raw in ("utf8", "utf8mb3") else encoding_raw,
         )
 
         # forces the encoding of the configuration to the one of another
@@ -387,8 +390,10 @@ class EntityManagerBaseTestCase(colony.ColonyTestCase):
                     entity_manager.get_database_encoding(alias=False), "utf8mb3"
                 )
                 self.assertEqual(entity_manager.get_database_encoding(), "utf8")
-                result_set = entity_manager.execute("select @@character_set_connection")
-                self.assertTrue(result_set[0][0] in ("utf8", "utf8mb3"))
+                result_set = entity_manager.execute(
+                    "select @@character_set_connection, charset(convert('a' using utf8))"
+                )
+                self.assertEqual(result_set[0][0], result_set[0][1])
             finally:
                 entity_manager.close()
         finally:
@@ -406,6 +411,13 @@ class EntityManagerBaseTestCase(colony.ColonyTestCase):
         if not self.entity_manager.engine.get_engine_name() == "mysql":
             return
 
+        def legacy(collate):
+            # names the collation by the legacy name of its character set (eg:
+            # utf8_general_ci for utf8mb3_general_ci), as the connection does
+            charset, separator, name = collate.partition("_")
+            charset = dict(utf8mb3="utf8").get(charset.lower(), charset)
+            return charset + separator + name
+
         # retrieves the character set and the default collation of the
         # database (the one of the columns created without a collation) and
         # the default insensitive collation expected from them, the one of
@@ -415,9 +427,9 @@ class EntityManagerBaseTestCase(colony.ColonyTestCase):
             "select default_character_set_name, default_collation_name from information_schema.schemata where schema_name = database()"
         )
         encoding, collation = result_set[0]
-        legacy = dict(utf8mb3="utf8").get(encoding, encoding)
-        default = collation if collation.endswith("_ci") else encoding + "_general_ci"
-        default = legacy + default[len(encoding) :]
+        default = legacy(
+            collation if collation.endswith("_ci") else encoding + "_general_ci"
+        )
         database = self.entity_manager.execute("select database()")[0][0]
 
         # saves the global collations and encoding of the configuration, as
@@ -467,7 +479,7 @@ class EntityManagerBaseTestCase(colony.ColonyTestCase):
             entity_manager.open(start=False)
             try:
                 self.assertEqual(
-                    entity_manager.get_insensitive_collate(), encoding + "_bin"
+                    entity_manager.get_insensitive_collate(), legacy(encoding + "_bin")
                 )
                 colony.conf_r("DB_COLLATE")
                 entity_manager.close()
@@ -489,6 +501,17 @@ class EntityManagerBaseTestCase(colony.ColonyTestCase):
                     "select 'a' like 'A' %s" % collate_query
                 )
                 self.assertEqual(result_set[0][0], 1)
+                colony.conf_s("DB_COLLATE", encoding + "_general_ci")
+                entity_manager.close()
+                entity_manager.open(start=False)
+                collate_query = entity_manager.engine._collate_query()
+                self.assertEqual(
+                    collate_query, "collate %s" % legacy(encoding + "_general_ci")
+                )
+                result_set = entity_manager.execute(
+                    "select 'a' like 'A' %s" % collate_query
+                )
+                self.assertEqual(result_set[0][0], 1)
                 colony.conf_s("DB_COLLATE", "")
                 entity_manager.close()
                 entity_manager.open(start=False)
@@ -497,16 +520,19 @@ class EntityManagerBaseTestCase(colony.ColonyTestCase):
                 entity_manager.close()
 
             # verifies that a collation of the character set of the connection
-            # set in the configuration is used as it is, whatever the case of
-            # its name (ignored by MySQL)
-            self.assertEqual(resolve(collate=encoding + "_bin"), encoding + "_bin")
+            # set in the configuration is used, whatever the case of its name
+            # (ignored by MySQL), named by the legacy name of the character set
+            # (as the connection) so that both are read the same way
+            self.assertEqual(
+                resolve(collate=encoding + "_bin"), legacy(encoding + "_bin")
+            )
             self.assertEqual(
                 resolve(insensitive_collate=encoding + "_general_ci"),
-                encoding + "_general_ci",
+                legacy(encoding + "_general_ci"),
             )
             self.assertEqual(
                 resolve(insensitive_collate=(encoding + "_general_ci").upper()),
-                (encoding + "_general_ci").upper(),
+                legacy((encoding + "_general_ci").upper()),
             )
 
             # verifies that a collation with no character set in its name (eg:
@@ -538,8 +564,9 @@ class EntityManagerBaseTestCase(colony.ColonyTestCase):
             # verifies that under a forced encoding of another character set
             # the general collation of that character set is used, as the one
             # of the database is not valid for the connection, named by the
-            # legacy name of the character set (as the connection)
-            if not encoding == "utf8mb3":
+            # legacy name of the character set (as the connection), the utf8
+            # name of the older servers being the one of utf8mb3
+            if not encoding in ("utf8", "utf8mb3"):
                 self.assertEqual(resolve(encoding="utf8mb3"), "utf8_general_ci")
 
             # changes the default collation of the database to a case sensitive
@@ -549,7 +576,7 @@ class EntityManagerBaseTestCase(colony.ColonyTestCase):
                 "alter database %s collate %s_bin" % (database, encoding)
             )
             try:
-                self.assertEqual(resolve(), legacy + "_general_ci")
+                self.assertEqual(resolve(), legacy(encoding + "_general_ci"))
             finally:
                 self.entity_manager.execute(
                     "alter database %s collate %s" % (database, collation)
