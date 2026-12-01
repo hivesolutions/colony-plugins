@@ -3831,6 +3831,32 @@ class EntityManagerBaseTestCase(colony.ColonyTestCase):
             self.assertNotEqual(error, None)
             self.assertEqual(error.args[0], 1253)
             self.assertEqual(len(queries), 1)
+
+            # verifies that the server is identified as MariaDB (or not) as
+            # it identifies itself in its version (eg: 11.8.2-MariaDB)
+            server_version = entity_manager.get_server_version()
+            self.assertEqual(engine._is_mariadb(), "MariaDB" in server_version)
+
+            # under MariaDB the codes of the connection errors of MySQL only
+            # are the ones of other errors (eg: 4031 for a missing referenced
+            # trigger), that are executed once and keep the connection open
+            if engine._is_mariadb():
+                connection_id = entity_manager.execute("select connection_id()")[0][0]
+                entity_manager.execute("create table _trigger_test (value integer)")
+                del queries[:]
+                try:
+                    entity_manager.execute(
+                        "create trigger _trigger_test_insert before insert on _trigger_test "
+                        "for each row follows _trigger_test_missing set @value = 1"
+                    )
+                    error = None
+                except Exception as exception:
+                    error = exception
+                self.assertNotEqual(error, None)
+                self.assertEqual(error.args[0], 4031)
+                self.assertEqual(len(queries), 1)
+                result_set = entity_manager.execute("select connection_id()")
+                self.assertEqual(result_set[0][0], connection_id)
         finally:
             entity_manager.close()
 
@@ -3852,6 +3878,17 @@ class EntityManagerBaseTestCase(colony.ColonyTestCase):
             # a timeout or a restart) and verifies that the next query is
             # executed (retried) through a new connection
             self.entity_manager.execute("kill connection %d" % connection_id)
+            result_set = entity_manager.execute("select connection_id()")
+            self.assertNotEqual(result_set[0][0], connection_id)
+            connection_id = result_set[0][0]
+
+            # sets a short inactivity timeout for the connection of the data
+            # source and waits for the server to close it, verifying that the
+            # next query is executed (retried) through a new connection, either
+            # with the error of a lost connection or with the inactivity one of
+            # MySQL 8.0.24+ (4031, raised by some of the drivers)
+            entity_manager.execute("set session wait_timeout = 1")
+            time.sleep(2.5)
             result_set = entity_manager.execute("select connection_id()")
             self.assertNotEqual(result_set[0][0], connection_id)
             connection_id = result_set[0][0]

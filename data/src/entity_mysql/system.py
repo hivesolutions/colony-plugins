@@ -69,6 +69,12 @@ CONNECTION_ERRORS = (2000, 2006, 2013, 2027)
 considered to be connection related and for which the
 connection should be reset and a reconnection attempted """
 
+MYSQL_CONNECTION_ERRORS = (4031,)
+""" The sequence containing the list of errors that are
+considered to be connection related only under MySQL (eg:
+the inactivity timeout of MySQL 8.0.24+), as MariaDB uses
+the same codes for some of its own (unrelated) errors """
+
 DEAD_LOCK_ERRORS = (1213,)
 """ The sequence that defines the codes describing errors
 related with possible dead lock situations (rollback) """
@@ -539,12 +545,16 @@ class MySQLEngine(object):
             is_empty = self.is_empty_transaction()
             is_valid = is_empty
 
-            # verifies if the code is defined as a connection
-            # related value and in case it's tries to reconnect, closing
-            # the cursor while its connection is still open, as some of the
-            # drivers (eg: mysqlclient) fail to close the cursor of a closed
-            # connection, replacing the original error
-            if code in CONNECTION_ERRORS:
+            # verifies if the code is defined as a connection related
+            # value (the ones of MySQL only under a MySQL server) and in
+            # case it's tries to reconnect, closing the cursor while its
+            # connection is still open, as some of the drivers (eg:
+            # mysqlclient) fail to close the cursor of a closed connection,
+            # replacing the original error
+            is_connection = code in CONNECTION_ERRORS or (
+                code in MYSQL_CONNECTION_ERRORS and not self._is_mariadb()
+            )
+            if is_connection:
                 self.mysql_system.warning(
                     "[%s] [%s] [connection lost] %s" % (ENGINE_NAME, database, query)
                 )
@@ -571,7 +581,7 @@ class MySQLEngine(object):
             # belonged to the closed connection, otherwise raises an error,
             # indicating the issue with the query, as any other error (eg:
             # interrupted query, illegal mix of collations) would repeat
-            if is_valid and code in CONNECTION_ERRORS and retries:
+            if is_valid and is_connection and retries:
                 return self.execute_query(query, retries=retries - 1)
             # otherwise closes the current cursor and re-raises the exception
             # to the upper layer (for proper handling)
@@ -795,6 +805,13 @@ class MySQLEngine(object):
             "_ci"
         )
         return collation if is_default else encoding + "_general_ci"
+
+    def _is_mariadb(self):
+        # verifies if the server of the current connection is a MariaDB
+        # one, from the information of the server kept by the (driver)
+        # connection, available even after a connection related error
+        server_info = self.connection.get_server_info()
+        return "MariaDB" in server_info
 
     def _legacy_collate(self, collate):
         # names the collation by the legacy name of its character set (eg:
