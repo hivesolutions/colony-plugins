@@ -476,6 +476,26 @@ class EntityManagerBaseTestCase(colony.ColonyTestCase):
             finally:
                 entity_manager.close()
 
+            # verifies that the collate clause of the queries follows the
+            # insensitive collation, being accepted by the server for a case
+            # insensitive comparison, and that it's left empty when there's
+            # no insensitive collation in the configuration
+            entity_manager = self.plugin.system.load_entity_manager("mysql")
+            entity_manager.open(start=False)
+            try:
+                collate_query = entity_manager.engine._collate_query()
+                self.assertEqual(collate_query, "collate %s" % default)
+                result_set = entity_manager.execute(
+                    "select 'a' like 'A' %s" % collate_query
+                )
+                self.assertEqual(result_set[0][0], 1)
+                colony.conf_s("DB_COLLATE", "")
+                entity_manager.close()
+                entity_manager.open(start=False)
+                self.assertEqual(entity_manager.engine._collate_query(), "")
+            finally:
+                entity_manager.close()
+
             # verifies that a collation of the character set of the connection
             # set in the configuration is used as it is, whatever the case of
             # its name (ignored by MySQL)

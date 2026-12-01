@@ -784,7 +784,11 @@ class MySQLEngine(object):
         return server_version
 
     def _collate_query(self):
-        return "collate utf8_general_ci"
+        # retrieves the insensitive collation of the connection (the one
+        # of the database by default) and builds the collate clause with
+        # it, an empty clause being returned when there's no collation
+        collate = self.get_insensitive_collate()
+        return "collate %s" % collate if collate else ""
 
     def _is_collate_of(self, collate, encoding):
         # retrieves the character set of the collation from the prefix
