@@ -96,6 +96,15 @@ SERVER_VERSION_QUERIES = dict(
 from the data source, per engine, the one of the library under
 SQLite (embedded in the process) """
 
+CONNECTION_CHARSET_QUERIES = dict(
+    sqlite="pragma encoding",
+    mysql="select @@character_set_connection, @@collation_connection",
+    pgsql="select current_setting('client_encoding'), datcollate from pg_database where datname = current_database()",
+)
+""" The queries that retrieve the character set and the collation of
+the connection from the data source, per engine, the encoding of the
+database under SQLite (with no collation) """
+
 
 class EntityManagerTest(colony.Test):
     """
@@ -654,6 +663,29 @@ class EntityManagerBaseTestCase(colony.ColonyTestCase):
                     colony.conf_r(name)
                 else:
                     colony.conf_s(name, value)
+
+    def test_get_connection_charset(self):
+        # retrieves the character set and the collation of the connection
+        # to the database through the entity manager, the collation being
+        # none under SQLite (that has no collation of the connection)
+        connection_charset = self.entity_manager.get_connection_charset()
+        self.assertNotEqual(connection_charset, None)
+        charset, collation = connection_charset
+        self.assertNotEqual(charset, None)
+
+        # verifies that they're the ones reported by the data source itself,
+        # through the query of its engine
+        engine = self.entity_manager.engine.get_engine_name()
+        result_set = self.entity_manager.execute(CONNECTION_CHARSET_QUERIES[engine])
+        if engine == "sqlite":
+            self.assertEqual(connection_charset, (result_set[0][0], None))
+        else:
+            self.assertEqual(connection_charset, tuple(result_set[0]))
+
+        # verifies that under MySQL the collation of the connection is one of
+        # its character set, as negotiated by the engine (eg: utf8mb4)
+        if engine == "mysql":
+            self.assertTrue(collation.startswith(charset + "_"))
 
     def test_create(self):
         # creates the complete set of entities existent in the current

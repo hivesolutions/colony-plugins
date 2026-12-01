@@ -219,6 +219,15 @@ class MySQLEngine(object):
         # without UTF8_IS_UTF8MB3 in the old mode of MariaDB)
         return self._legacy_collate(db_insensitive_collate)
 
+    def get_connection_charset(self):
+        query = self._connection_charset_query()
+        cursor = self.execute_query(query)
+        try:
+            result = self._connection_charset_result(cursor)
+        finally:
+            cursor.close()
+        return result
+
     def apply_types(self, types_map):
         types_map["text"] = "longtext"
         types_map["data"] = "longtext"
@@ -772,6 +781,31 @@ class MySQLEngine(object):
         # returns the result of the retrieval of the server
         # version from the data source
         return server_version
+
+    def _connection_charset_query(self):
+        # creates the query for the retrieval of the character
+        # set and the collation of the connection (session)
+        query = "select @@character_set_connection, @@collation_connection"
+
+        # returns the generated connection charset query
+        return query
+
+    def _connection_charset_result(self, cursor):
+        # selects all the elements from the cursor the
+        # character set and the collation should be the
+        # elements of the first row, then closes the cursor
+        try:
+            charsets = cursor.fetchall()
+        finally:
+            cursor.close()
+
+        # retrieves the character set and the collation of the
+        # connection from the first retrieved row
+        connection_charset = tuple(charsets[0])
+
+        # returns the result of the retrieval of the connection
+        # charset from the data source
+        return connection_charset
 
     def _collate_query(self):
         # retrieves the insensitive collation of the connection (the one

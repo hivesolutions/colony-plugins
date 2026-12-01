@@ -138,6 +138,15 @@ class PgSQLEngine(object):
         encoding = _connection.get_database_encoding()
         return encoding
 
+    def get_connection_charset(self):
+        query = self._connection_charset_query()
+        cursor = self.execute_query(query)
+        try:
+            result = self._connection_charset_result(cursor)
+        finally:
+            cursor.close()
+        return result
+
     def connect(self, connection, parameters={}):
         db_prefix = parameters.get("db_prefix", "")
         db_suffix = parameters.get("db_suffix", "default")
@@ -572,6 +581,33 @@ class PgSQLEngine(object):
         # returns the result of the retrieval of the server
         # version from the data source
         return server_version
+
+    def _connection_charset_query(self):
+        # creates the query for the retrieval of the character set
+        # and the collation of the connection, the encoding of the
+        # client and the collation of the database (PostgreSQL has
+        # no collation specific to the connection)
+        query = "select current_setting('client_encoding'), datcollate from pg_database where datname = current_database()"
+
+        # returns the generated connection charset query
+        return query
+
+    def _connection_charset_result(self, cursor):
+        # selects all the elements from the cursor the
+        # character set and the collation should be the
+        # elements of the first row, then closes the cursor
+        try:
+            charsets = cursor.fetchall()
+        finally:
+            cursor.close()
+
+        # retrieves the character set and the collation of the
+        # connection from the first retrieved row
+        connection_charset = tuple(charsets[0])
+
+        # returns the result of the retrieval of the connection
+        # charset from the data source
+        return connection_charset
 
     def _index_query(self, entity_class, attribute_name, index_type="hash"):
         # retrieves the associated table name
