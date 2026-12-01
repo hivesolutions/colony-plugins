@@ -438,6 +438,20 @@ class EntityManagerBaseTestCase(colony.ColonyTestCase):
         db_insensitive_collate = colony.conf("DB_INSENSITIVE_COLLATE")
         db_encoding = colony.conf("DB_ENCODING")
 
+        def record(entity_manager):
+            # replaces the execution of the queries by the engine of the
+            # data source by one that records the executed queries
+            engine = entity_manager.engine
+            execute_query = engine.execute_query
+            queries = []
+
+            def _execute_query(query, *args, **kwargs):
+                queries.append(query)
+                return execute_query(query, *args, **kwargs)
+
+            engine.execute_query = _execute_query
+            return queries
+
         def resolve(collate=None, insensitive_collate=None, encoding=None):
             # sets (or removes) the values of the configuration and resolves
             # the insensitive collation through a new data source, as the
@@ -487,6 +501,48 @@ class EntityManagerBaseTestCase(colony.ColonyTestCase):
                 self.assertEqual(entity_manager.get_insensitive_collate(), default)
             finally:
                 entity_manager.close()
+
+            # verifies that the default collation is resolved even when the
+            # connection was lost before its resolution (eg: the connection of
+            # a thread left idle for longer than the timeout of the server), as
+            # its query is executed (retried) through a new connection
+            entity_manager = self.plugin.system.load_entity_manager("mysql")
+            entity_manager.open(start=False)
+            try:
+                connection_id = entity_manager.execute("select connection_id()")[0][0]
+                self.entity_manager.execute("kill connection %d" % connection_id)
+                self.assertEqual(entity_manager.get_insensitive_collate(), default)
+                result_set = entity_manager.execute("select connection_id()")
+                self.assertNotEqual(result_set[0][0], connection_id)
+            finally:
+                entity_manager.close()
+
+            # verifies that the default collation is only resolved from the
+            # database (with a query) when there's no valid collation in the
+            # configuration, the queries of the engine of the data source
+            # being recorded for each of the cases
+            for collate, count in (
+                ("", 0),
+                (encoding + "_bin", 0),
+                ("latin1_swedish_ci", 1),
+                (None, 1),
+            ):
+                if collate == None:
+                    colony.conf_r("DB_COLLATE")
+                else:
+                    colony.conf_s("DB_COLLATE", collate)
+                entity_manager = self.plugin.system.load_entity_manager("mysql")
+                entity_manager.open(start=False)
+                try:
+                    queries = record(entity_manager)
+                    entity_manager.get_insensitive_collate()
+                    queries = [
+                        query for query in queries if "default_collation_name" in query
+                    ]
+                    self.assertEqual(len(queries), count)
+                finally:
+                    entity_manager.close()
+            colony.conf_r("DB_COLLATE")
 
             # verifies that the collate clause of the queries follows the
             # insensitive collation, being accepted by the server for a case

@@ -179,9 +179,13 @@ class MySQLEngine(object):
 
     def get_database_collation(self):
         connection = self.entity_manager.get_connection()
-        _connection = connection._connection
-        collation = _connection.get_database_collation()
-        return collation
+        query = self._database_collation_query(connection._database)
+        cursor = self.execute_query(query)
+        try:
+            result = self._database_collation_result(cursor)
+        finally:
+            cursor.close()
+        return result
 
     def get_insensitive_collate(self):
         # checks if the current connection already contains the insensitive
@@ -194,24 +198,19 @@ class MySQLEngine(object):
             return _connection._insensitive_collate
 
         # retrieves the character set of the connection (the one of the
-        # database) and uses the default collation of the database as the
-        # default insensitive collation, so that the filters compare as the
-        # columns do (using their indexes), unless it's case sensitive or of
-        # another character set (eg: forced encoding), for which the general
-        # (insensitive) collation of the character set is used instead
+        # database) and the insensitive collation from the configuration,
+        # an (explicitly) empty value leaving the collation out of the case
+        # insensitive filters
         encoding = self.get_database_encoding(alias=False)
-        collation = self.get_database_collation()
-        is_default = self._is_collate_of(collation, encoding) and collation.endswith(
-            "_ci"
-        )
-        db_default = collation if is_default else encoding + "_general_ci"
-
-        # retrieves the insensitive collation from the configuration, using
-        # the default one as fallback, an (explicitly) empty value leaving
-        # the collation out of the case insensitive filters
-        db_collate = colony.conf("DB_COLLATE", db_default)
+        db_collate = colony.conf("DB_COLLATE", None)
         db_insensitive_collate = colony.conf("DB_INSENSITIVE_COLLATE", db_collate)
-        if not db_insensitive_collate:
+
+        # in case there's no collation in the configuration uses the default
+        # one, resolved from the database only in such case (no query when
+        # the collation is set in the configuration)
+        if db_insensitive_collate == None:
+            db_insensitive_collate = self._default_collate(encoding)
+        elif not db_insensitive_collate:
             db_insensitive_collate = None
 
         # verifies that the collation is one of the character set of the
@@ -219,6 +218,7 @@ class MySQLEngine(object):
         # utf8mb4) failing every case insensitive filter, and if that's not
         # the case falls back to the default collation (with a warning)
         elif not self._is_collate_of(db_insensitive_collate, encoding):
+            db_default = self._default_collate(encoding)
             self.mysql_system.warning(
                 "[%s] [invalid collate] %s is not of %s, using %s"
                 % (ENGINE_NAME, db_insensitive_collate, encoding, db_default)
@@ -787,6 +787,30 @@ class MySQLEngine(object):
         # version from the data source
         return server_version
 
+    def _database_collation_query(self, database_name):
+        query = (
+            "select default_collation_name from information_schema.schemata where schema_name = '%s'"
+            % database_name
+        )
+        return query
+
+    def _database_collation_result(self, cursor):
+        # selects all the elements from the cursor the
+        # database collation should be the first element
+        # then closes the cursor
+        try:
+            counts = cursor.fetchall()
+        finally:
+            cursor.close()
+
+        # retrieves the database collation as the first element
+        # of the first retrieved row
+        database_collation = counts[0][0]
+
+        # returns the result of the retrieval of the database
+        # collation from the data source
+        return database_collation
+
     def _collate_query(self):
         # retrieves the insensitive collation of the connection (the one
         # of the database by default) and builds the collate clause with
@@ -807,6 +831,18 @@ class MySQLEngine(object):
         if charset == "uca1400":
             return encoding in UNICODE_CHARSETS
         return charset == encoding
+
+    def _default_collate(self, encoding):
+        # retrieves the default collation of the database and uses it as
+        # the default insensitive collation, so that the filters compare as
+        # the columns do (using their indexes), unless it's case sensitive
+        # or of another character set (eg: forced encoding), for which the
+        # general (insensitive) collation of the character set is used
+        collation = self.get_database_collation()
+        is_default = self._is_collate_of(collation, encoding) and collation.endswith(
+            "_ci"
+        )
+        return collation if is_default else encoding + "_general_ci"
 
     def _legacy_collate(self, collate):
         # names the collation by the legacy name of its character set (eg:
@@ -1231,21 +1267,6 @@ class MySQLConnection(object):
             encoding = ENCODING_ALIAS.get(encoding, encoding)
         return encoding
 
-    def get_database_collation(self):
-        # retrieves the query to be used in the retrieval of the
-        # database (default) collation and executes it retrieving
-        # the collation used by default in the current database
-        query = self._database_collation_query(self.database)
-        cursor = self._execute_query(query)
-        try:
-            result = self._database_collation_result(cursor)
-        finally:
-            cursor.close()
-
-        # returns the default collation of the current database
-        # (eg: utf8mb4_general_ci) to the caller method
-        return result
-
     @property
     def connection(self):
         return self.get_connection()
@@ -1278,30 +1299,6 @@ class MySQLConnection(object):
         # returns the result of the retrieval of the database
         # encoding from the data source
         return database_encoding
-
-    def _database_collation_query(self, database_name):
-        query = (
-            "select default_collation_name from information_schema.schemata where schema_name = '%s'"
-            % database_name
-        )
-        return query
-
-    def _database_collation_result(self, cursor):
-        # selects all the elements from the cursor the
-        # database collation should be the first element
-        # then closes the cursor
-        try:
-            counts = cursor.fetchall()
-        finally:
-            cursor.close()
-
-        # retrieves the database collation as the first element
-        # of the first retrieved row
-        database_collation = counts[0][0]
-
-        # returns the result of the retrieval of the database
-        # collation from the data source
-        return database_collation
 
     def _get_database_encoding(self):
         # tries to obtain the encoding to be used in the connection
