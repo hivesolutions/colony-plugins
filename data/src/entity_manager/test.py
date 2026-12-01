@@ -97,13 +97,12 @@ from the data source, per engine, the one of the library under
 SQLite (embedded in the process) """
 
 CONNECTION_CHARSET_QUERIES = dict(
-    sqlite="pragma encoding",
     mysql="select @@character_set_connection, @@collation_connection",
     pgsql="select current_setting('client_encoding'), coalesce(to_jsonb(d) ->> 'datlocale', to_jsonb(d) ->> 'daticulocale', d.datcollate) from pg_database d where d.datname = current_database()",
 )
 """ The queries that retrieve the character set and the collation of
-the connection from the data source, per engine, the encoding of the
-database under SQLite (with no collation) """
+the connection from the data source, per engine, none under SQLite
+whose connection always exchanges the text in UTF-8 (with no collation) """
 
 
 class EntityManagerTest(colony.Test):
@@ -665,6 +664,17 @@ class EntityManagerBaseTestCase(colony.ColonyTestCase):
                     colony.conf_s(name, value)
 
     def test_get_connection_charset(self):
+        # creates the required entity class in the data source and saves a
+        # person entity in the open transaction, so that it's possible to
+        # verify that the retrieval of the charset doesn't commit it
+        self.entity_manager.create(mocks.Person)
+        self.entity_manager.commit()
+        self.entity_manager.begin()
+        person = mocks.Person()
+        person.object_id = 1
+        person.name = "name_person"
+        self.entity_manager.save(person)
+
         # retrieves the character set and the collation of the connection
         # to the database through the entity manager, the collation being
         # none under SQLite (that has no collation of the connection)
@@ -674,13 +684,22 @@ class EntityManagerBaseTestCase(colony.ColonyTestCase):
         self.assertNotEqual(charset, None)
 
         # verifies that they're the ones reported by the data source itself,
-        # through the query of its engine
+        # through the query of its engine, SQLite always exchanging the text
+        # in UTF-8 (whatever the encoding of the database)
         engine = self.entity_manager.engine.get_engine_name()
-        result_set = self.entity_manager.execute(CONNECTION_CHARSET_QUERIES[engine])
         if engine == "sqlite":
-            self.assertEqual(connection_charset, (result_set[0][0], None))
+            self.assertEqual(connection_charset, ("UTF-8", None))
         else:
+            result_set = self.entity_manager.execute(CONNECTION_CHARSET_QUERIES[engine])
             self.assertEqual(connection_charset, tuple(result_set[0]))
+
+        # rolls back the open transaction and verifies that the saved person
+        # is no longer present, as the retrieval of the charset didn't commit
+        # it (eg: through the implicit commit of the sqlite3 module of the
+        # older Python versions before a pragma)
+        self.entity_manager.rollback()
+        self.entity_manager.begin()
+        self.assertEqual(self.entity_manager.get(mocks.Person, 1), None)
 
         # verifies that under MySQL the collation of the connection is one of
         # its character set, as negotiated by the engine (eg: utf8mb4)

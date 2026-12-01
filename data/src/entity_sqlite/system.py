@@ -112,17 +112,12 @@ class SQLiteEngine(object):
         return db_insensitive_collate
 
     def get_connection_charset(self):
-        # runs the query of the connection through the engine, as
-        # the other queries of the engine (eg: logged)
-        connection = self.entity_manager.get_connection()
-        _connection = connection._connection
-        query = _connection._charset_query()
-        cursor = self.execute_query(query)
-        try:
-            result = _connection._charset_result(cursor)
-        finally:
-            cursor.close()
-        return result
+        # the text is always exchanged with the database in UTF-8 (as
+        # converted by SQLite), with no collation of the connection, no
+        # query (pragma) being used as the sqlite3 module of the older
+        # Python versions (eg: 2.7 and 3.5) commits the open transaction
+        # before it
+        return ("UTF-8", None)
 
     def connect(self, connection, parameters={}):
         file_path = parameters.get("file_path", None)
@@ -711,33 +706,6 @@ class SQLiteConnection(object):
         if not self.file_path:
             return None
         return os.path.basename(self.file_path)
-
-    def _charset_query(self):
-        # creates the query for the retrieval of the character set
-        # of the connection, the encoding of the database (the one
-        # of every connection to it)
-        query = "pragma encoding"
-
-        # returns the generated charset query
-        return query
-
-    def _charset_result(self, cursor):
-        # selects all the elements from the cursor the
-        # character set and the collation should be the
-        # elements of the first row, then closes the cursor
-        try:
-            charsets = cursor.fetchall()
-        finally:
-            cursor.close()
-
-        # retrieves the character set and the collation of the
-        # connection from the first retrieved row, SQLite
-        # having no collation of the connection
-        connection_charset = (charsets[0][0], None)
-
-        # returns the result of the retrieval of the charset
-        # of the connection from the data source
-        return connection_charset
 
     def _execute_query(self, query, connection=None):
         # retrieves the current connection and creates
