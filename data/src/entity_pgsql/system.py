@@ -139,13 +139,10 @@ class PgSQLEngine(object):
         return encoding
 
     def get_connection_charset(self):
-        query = self._connection_charset_query()
-        cursor = self.execute_query(query)
-        try:
-            result = self._connection_charset_result(cursor)
-        finally:
-            cursor.close()
-        return result
+        connection = self.entity_manager.get_connection()
+        _connection = connection._connection
+        charset = _connection.get_charset()
+        return charset
 
     def connect(self, connection, parameters={}):
         db_prefix = parameters.get("db_prefix", "")
@@ -582,35 +579,6 @@ class PgSQLEngine(object):
         # version from the data source
         return server_version
 
-    def _connection_charset_query(self):
-        # creates the query for the retrieval of the character set
-        # and the collation of the connection, the encoding of the
-        # client and the collation of the database (PostgreSQL has
-        # no collation specific to the connection), the one of the
-        # locale provider when it's not libc (eg: ICU), read from
-        # the row as its columns depend on the version (15 and 17)
-        query = "select current_setting('client_encoding'), coalesce(to_jsonb(d) ->> 'datlocale', to_jsonb(d) ->> 'daticulocale', d.datcollate) from pg_database d where d.datname = current_database()"
-
-        # returns the generated connection charset query
-        return query
-
-    def _connection_charset_result(self, cursor):
-        # selects all the elements from the cursor the
-        # character set and the collation should be the
-        # elements of the first row, then closes the cursor
-        try:
-            charsets = cursor.fetchall()
-        finally:
-            cursor.close()
-
-        # retrieves the character set and the collation of the
-        # connection from the first retrieved row
-        connection_charset = tuple(charsets[0])
-
-        # returns the result of the retrieval of the connection
-        # charset from the data source
-        return connection_charset
-
     def _index_query(self, entity_class, attribute_name, index_type="hash"):
         # retrieves the associated table name
         # as the "name" of the entity class
@@ -946,6 +914,21 @@ class PgSQLConnection(object):
         self._encoding = result
         return result
 
+    def get_charset(self):
+        # retrieves the query to be used in the retrieval of the
+        # character set and the collation of the connection and
+        # executes it, retrieving them for the current connection
+        query = self._charset_query()
+        cursor = self._execute_query(query)
+        try:
+            result = self._charset_result(cursor)
+        finally:
+            cursor.close()
+
+        # returns the character set and the collation of the
+        # connection (eg: UTF8) to the caller method
+        return result
+
     def _database_encoding_query(self, database_name):
         query = (
             "select pg_encoding_to_char(encoding) from pg_database where datname = '%s';"
@@ -969,6 +952,35 @@ class PgSQLConnection(object):
         # returns the result of the retrieval of the database
         # encoding from the data source
         return database_encoding
+
+    def _charset_query(self):
+        # creates the query for the retrieval of the character set
+        # and the collation of the connection, the encoding of the
+        # client and the collation of the database (PostgreSQL has
+        # no collation specific to the connection), the one of the
+        # locale provider when it's not libc (eg: ICU), read from
+        # the row as its columns depend on the version (15 and 17)
+        query = "select current_setting('client_encoding'), coalesce(to_jsonb(d) ->> 'datlocale', to_jsonb(d) ->> 'daticulocale', d.datcollate) from pg_database d where d.datname = current_database()"
+
+        # returns the generated charset query
+        return query
+
+    def _charset_result(self, cursor):
+        # selects all the elements from the cursor the
+        # character set and the collation should be the
+        # elements of the first row, then closes the cursor
+        try:
+            charsets = cursor.fetchall()
+        finally:
+            cursor.close()
+
+        # retrieves the character set and the collation of the
+        # connection from the first retrieved row
+        connection_charset = tuple(charsets[0])
+
+        # returns the result of the retrieval of the charset
+        # of the connection from the data source
+        return connection_charset
 
     def _execute_query(self, query, connection=None):
         # retrieves the current connection and creates

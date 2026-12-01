@@ -220,13 +220,10 @@ class MySQLEngine(object):
         return self._legacy_collate(db_insensitive_collate)
 
     def get_connection_charset(self):
-        query = self._connection_charset_query()
-        cursor = self.execute_query(query)
-        try:
-            result = self._connection_charset_result(cursor)
-        finally:
-            cursor.close()
-        return result
+        connection = self.entity_manager.get_connection()
+        _connection = connection._connection
+        charset = _connection.get_charset()
+        return charset
 
     def apply_types(self, types_map):
         types_map["text"] = "longtext"
@@ -782,31 +779,6 @@ class MySQLEngine(object):
         # version from the data source
         return server_version
 
-    def _connection_charset_query(self):
-        # creates the query for the retrieval of the character
-        # set and the collation of the connection (session)
-        query = "select @@character_set_connection, @@collation_connection"
-
-        # returns the generated connection charset query
-        return query
-
-    def _connection_charset_result(self, cursor):
-        # selects all the elements from the cursor the
-        # character set and the collation should be the
-        # elements of the first row, then closes the cursor
-        try:
-            charsets = cursor.fetchall()
-        finally:
-            cursor.close()
-
-        # retrieves the character set and the collation of the
-        # connection from the first retrieved row
-        connection_charset = tuple(charsets[0])
-
-        # returns the result of the retrieval of the connection
-        # charset from the data source
-        return connection_charset
-
     def _collate_query(self):
         # retrieves the insensitive collation of the connection (the one
         # of the database by default) and builds the collate clause with
@@ -1307,6 +1279,21 @@ class MySQLConnection(object):
         self._collation = result
         return result
 
+    def get_charset(self):
+        # retrieves the query to be used in the retrieval of the
+        # character set and the collation of the connection and
+        # executes it, retrieving them for the current connection
+        query = self._charset_query()
+        cursor = self._execute_query(query)
+        try:
+            result = self._charset_result(cursor)
+        finally:
+            cursor.close()
+
+        # returns the character set and the collation of the
+        # connection (eg: utf8mb4) to the caller method
+        return result
+
     @property
     def connection(self):
         return self.get_connection()
@@ -1363,6 +1350,31 @@ class MySQLConnection(object):
         # returns the result of the retrieval of the database
         # collation from the data source
         return database_collation
+
+    def _charset_query(self):
+        # creates the query for the retrieval of the character
+        # set and the collation of the connection (session)
+        query = "select @@character_set_connection, @@collation_connection"
+
+        # returns the generated charset query
+        return query
+
+    def _charset_result(self, cursor):
+        # selects all the elements from the cursor the
+        # character set and the collation should be the
+        # elements of the first row, then closes the cursor
+        try:
+            charsets = cursor.fetchall()
+        finally:
+            cursor.close()
+
+        # retrieves the character set and the collation of the
+        # connection from the first retrieved row
+        connection_charset = tuple(charsets[0])
+
+        # returns the result of the retrieval of the charset
+        # of the connection from the data source
+        return connection_charset
 
     def _execute_query(self, query, connection=None):
         # retrieves the current connection and creates
