@@ -551,6 +551,27 @@ class EntityManager(object):
             return None
         return self.engine.get_insensitive_collate()
 
+    def get_connection_charset(self):
+        """
+        Retrieves the character set and the collation used by the
+        connection to the database, the ones of its session (e.g., the
+        character_set_connection of MySQL, to which the server converts
+        the queries sent in the character_set_client, the results having
+        a character set of their own).
+
+        The values are engine-specific (e.g., utf8mb4 and
+        utf8mb4_uca1400_ai_ci for MySQL, UTF8 and the collation of the
+        database for PostgreSQL, UTF-8 and no collation for SQLite).
+
+        :rtype: Tuple
+        :return: A tuple containing (charset, collation) or None if not
+        applicable.
+        """
+
+        if not hasattr(self.engine, "get_connection_charset"):
+            return None
+        return self.engine.get_connection_charset()
+
     def get_connection(self):
         """
         Retrieves the current available connection.

@@ -96,6 +96,15 @@ SERVER_VERSION_QUERIES = dict(
 from the data source, per engine, the one of the library under
 SQLite (embedded in the process) """
 
+CONNECTION_CHARSET_QUERIES = dict(
+    sqlite="pragma encoding",
+    mysql="select @@character_set_connection, @@collation_connection",
+    pgsql="select current_setting('client_encoding'), coalesce(to_jsonb(d) ->> 'datlocale', to_jsonb(d) ->> 'daticulocale', d.datcollate) from pg_database d where d.datname = current_database()",
+)
+""" The queries that retrieve the character set and the collation of
+the connection from the data source, per engine, the encoding of the
+database under SQLite (with no collation) """
+
 
 class EntityManagerTest(colony.Test):
     """
@@ -654,6 +663,47 @@ class EntityManagerBaseTestCase(colony.ColonyTestCase):
                     colony.conf_r(name)
                 else:
                     colony.conf_s(name, value)
+
+    def test_get_connection_charset(self):
+        # retrieves the character set and the collation of the connection
+        # to the database through the entity manager, the collation being
+        # none under SQLite (that has no collation of the connection)
+        connection_charset = self.entity_manager.get_connection_charset()
+        self.assertNotEqual(connection_charset, None)
+        charset, collation = connection_charset
+        self.assertNotEqual(charset, None)
+
+        # verifies that they're the ones reported by the data source itself,
+        # through the query of its engine
+        engine = self.entity_manager.engine.get_engine_name()
+        result_set = self.entity_manager.execute(CONNECTION_CHARSET_QUERIES[engine])
+        if engine == "sqlite":
+            self.assertEqual(connection_charset, (result_set[0][0], None))
+        else:
+            self.assertEqual(connection_charset, tuple(result_set[0]))
+
+        # verifies that under MySQL the collation of the connection is one of
+        # its character set, as negotiated by the engine (eg: utf8mb4)
+        if not engine == "mysql":
+            return
+        self.assertTrue(collation.startswith(charset + "_"))
+
+        # opens a new data source and kills its connection (as the server
+        # would on a timeout or a restart), verifying that they're still
+        # retrieved, through a new connection, as their query may be the
+        # first one of a lost connection
+        entity_manager = self.plugin.system.load_entity_manager("mysql")
+        entity_manager.open(start=False)
+        try:
+            connection_id = entity_manager.execute("select connection_id()")[0][0]
+            self.entity_manager.execute("kill connection %d" % connection_id)
+            self.assertEqual(
+                entity_manager.get_connection_charset(), connection_charset
+            )
+            result_set = entity_manager.execute("select connection_id()")
+            self.assertNotEqual(result_set[0][0], connection_id)
+        finally:
+            entity_manager.close()
 
     def test_create(self):
         # creates the complete set of entities existent in the current

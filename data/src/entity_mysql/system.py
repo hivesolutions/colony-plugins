@@ -219,6 +219,20 @@ class MySQLEngine(object):
         # without UTF8_IS_UTF8MB3 in the old mode of MariaDB)
         return self._legacy_collate(db_insensitive_collate)
 
+    def get_connection_charset(self):
+        # runs the query of the connection through the engine, so that
+        # a lost connection (eg: wait_timeout) is re-opened and the query
+        # retried, as it may be the first one of the connection
+        connection = self.entity_manager.get_connection()
+        _connection = connection._connection
+        query = _connection._charset_query()
+        cursor = self.execute_query(query)
+        try:
+            result = _connection._charset_result(cursor)
+        finally:
+            cursor.close()
+        return result
+
     def apply_types(self, types_map):
         types_map["text"] = "longtext"
         types_map["data"] = "longtext"
@@ -1329,6 +1343,31 @@ class MySQLConnection(object):
         # returns the result of the retrieval of the database
         # collation from the data source
         return database_collation
+
+    def _charset_query(self):
+        # creates the query for the retrieval of the character
+        # set and the collation of the connection (session)
+        query = "select @@character_set_connection, @@collation_connection"
+
+        # returns the generated charset query
+        return query
+
+    def _charset_result(self, cursor):
+        # selects all the elements from the cursor the
+        # character set and the collation should be the
+        # elements of the first row, then closes the cursor
+        try:
+            charsets = cursor.fetchall()
+        finally:
+            cursor.close()
+
+        # retrieves the character set and the collation of the
+        # connection from the first retrieved row
+        connection_charset = tuple(charsets[0])
+
+        # returns the result of the retrieval of the charset
+        # of the connection from the data source
+        return connection_charset
 
     def _execute_query(self, query, connection=None):
         # retrieves the current connection and creates
