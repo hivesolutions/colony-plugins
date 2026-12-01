@@ -555,7 +555,8 @@ class EntityManager(object):
         """
         Retrieves the character set and the collation used by the
         connection to the database, the ones in which the queries are
-        sent and the results received.
+        sent (e.g., the character_set_connection of MySQL, the results
+        having a character set of their own).
 
         The values are engine-specific (e.g., utf8mb4 and
         utf8mb4_uca1400_ai_ci for MySQL, UTF8 and the collation of the
