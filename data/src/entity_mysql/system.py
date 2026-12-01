@@ -577,12 +577,12 @@ class MySQLEngine(object):
 
             # in case there's no transaction pending (in the middle of
             # execution) and the connection was lost (and re-opened) tries
-            # to re-execute the query with a new cursor, as the current one
-            # belonged to the closed connection, otherwise raises an error,
-            # indicating the issue with the query, as any other error (eg:
-            # interrupted query, illegal mix of collations) would repeat
+            # to re-execute the (original) query with a new cursor, as the
+            # current one belonged to the closed connection, otherwise raises
+            # an error, indicating the issue with the query, as any other error
+            # (eg: interrupted query, illegal mix of collations) would repeat
             if is_valid and is_connection and retries:
-                return self.execute_query(query, retries=retries - 1)
+                return self.execute_query(query_o, retries=retries - 1)
             # otherwise closes the current cursor and re-raises the exception
             # to the upper layer (for proper handling)
             else:
@@ -1231,7 +1231,8 @@ class MySQLConnection(object):
         # checks if the current object already contains the encoding
         # attribute set (the MySQL specific one) and if that's not the
         # case tries to obtain it from a configuration value and then
-        # from the data source, caching it in the current object
+        # from the data source, caching it in the current object in lower
+        # case, as MySQL names it (ignoring the case of the names)
         if not hasattr(self, "_encoding"):
             encoding = colony.conf("DB_ENCODING", None)
             if not encoding:
@@ -1241,7 +1242,7 @@ class MySQLConnection(object):
                     encoding = self._database_encoding_result(cursor)
                 finally:
                     cursor.close()
-            self._encoding = encoding
+            self._encoding = encoding.lower()
 
         # tries to resolve any encoding alias so that the
         # encoding is resolved to a standard (Python) value

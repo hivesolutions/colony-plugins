@@ -377,13 +377,16 @@ class EntityManagerBaseTestCase(colony.ColonyTestCase):
         )
 
         # forces the encoding of the configuration to the one of another
-        # character set, the global one being restored afterwards
-        colony.conf_s("DB_ENCODING", "utf8mb3")
+        # character set, named in upper case (the case of the names of the
+        # character sets being ignored by MySQL), the global one being
+        # restored afterwards
+        colony.conf_s("DB_ENCODING", "UTF8MB3")
 
         try:
             # opens a data source with the forced encoding and verifies that
-            # it's the one used by its connection, its standard (Python)
-            # representation being resolved as the one of the database
+            # it's the one used by its connection (named as MySQL names it),
+            # its standard (Python) representation being resolved as the one
+            # of the database
             entity_manager = self.plugin.system.load_entity_manager("mysql")
             entity_manager.open(start=False)
             try:
@@ -442,7 +445,8 @@ class EntityManagerBaseTestCase(colony.ColonyTestCase):
         def resolve(collate=None, insensitive_collate=None, encoding=None):
             # sets (or removes) the values of the configuration and resolves
             # the insensitive collation through a new data source, as the
-            # resolution is cached by the connection of the data source
+            # encoding and the collation of the database are cached by the
+            # connection of the data source
             for name, value in (
                 ("DB_COLLATE", collate),
                 ("DB_INSENSITIVE_COLLATE", insensitive_collate),
@@ -468,11 +472,17 @@ class EntityManagerBaseTestCase(colony.ColonyTestCase):
             # verifies that the insensitive collation follows the configuration,
             # read for every case insensitive filter, a change of it being used
             # by the data source right away
-            colony.conf_s("DB_COLLATE", encoding + "_bin")
-            self.assertEqual(
-                self.entity_manager.get_insensitive_collate(), legacy(encoding + "_bin")
-            )
-            colony.conf_r("DB_COLLATE")
+            entity_manager = self.plugin.system.load_entity_manager("mysql")
+            entity_manager.open(start=False)
+            try:
+                colony.conf_s("DB_COLLATE", encoding + "_bin")
+                self.assertEqual(
+                    entity_manager.get_insensitive_collate(), legacy(encoding + "_bin")
+                )
+                colony.conf_r("DB_COLLATE")
+                self.assertEqual(entity_manager.get_insensitive_collate(), default)
+            finally:
+                entity_manager.close()
 
             # verifies that the collation of the database is resolved once by
             # the connection of the data source (as its encoding), and again by
@@ -3867,19 +3877,33 @@ class EntityManagerBaseTestCase(colony.ColonyTestCase):
             return
 
         # opens a new data source (with no transaction pending) and retrieves
-        # the identifier of its connection in the database server
+        # the identifier of its connection in the database server, replacing
+        # the execution of the queries by its engine by one that records the
+        # executed queries, the retries included
         entity_manager = self.plugin.system.load_entity_manager("mysql")
         entity_manager.open(start=False)
+        engine = entity_manager.engine
+        execute_query = engine.execute_query
+        queries = []
+
+        def _execute_query(query, *args, **kwargs):
+            queries.append(query)
+            return execute_query(query, *args, **kwargs)
+
+        engine.execute_query = _execute_query
 
         try:
             connection_id = entity_manager.execute("select connection_id()")[0][0]
 
             # kills the connection of the data source (as the server would on
             # a timeout or a restart) and verifies that the next query is
-            # executed (retried) through a new connection
+            # executed (retried) through a new connection, the retry being of
+            # the original query (not of its encoded form)
             self.entity_manager.execute("kill connection %d" % connection_id)
+            del queries[:]
             result_set = entity_manager.execute("select connection_id()")
             self.assertNotEqual(result_set[0][0], connection_id)
+            self.assertEqual(queries, ["select connection_id()"] * 2)
             connection_id = result_set[0][0]
 
             # sets a short inactivity timeout for the connection of the data
