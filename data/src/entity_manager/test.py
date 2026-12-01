@@ -684,8 +684,26 @@ class EntityManagerBaseTestCase(colony.ColonyTestCase):
 
         # verifies that under MySQL the collation of the connection is one of
         # its character set, as negotiated by the engine (eg: utf8mb4)
-        if engine == "mysql":
-            self.assertTrue(collation.startswith(charset + "_"))
+        if not engine == "mysql":
+            return
+        self.assertTrue(collation.startswith(charset + "_"))
+
+        # opens a new data source and kills its connection (as the server
+        # would on a timeout or a restart), verifying that they're still
+        # retrieved, through a new connection, as their query may be the
+        # first one of a lost connection
+        entity_manager = self.plugin.system.load_entity_manager("mysql")
+        entity_manager.open(start=False)
+        try:
+            connection_id = entity_manager.execute("select connection_id()")[0][0]
+            self.entity_manager.execute("kill connection %d" % connection_id)
+            self.assertEqual(
+                entity_manager.get_connection_charset(), connection_charset
+            )
+            result_set = entity_manager.execute("select connection_id()")
+            self.assertNotEqual(result_set[0][0], connection_id)
+        finally:
+            entity_manager.close()
 
     def test_create(self):
         # creates the complete set of entities existent in the current

@@ -139,10 +139,17 @@ class PgSQLEngine(object):
         return encoding
 
     def get_connection_charset(self):
+        # runs the query of the connection through the engine, as
+        # the other queries of the engine (eg: logged)
         connection = self.entity_manager.get_connection()
         _connection = connection._connection
-        charset = _connection.get_charset()
-        return charset
+        query = _connection._charset_query()
+        cursor = self.execute_query(query)
+        try:
+            result = _connection._charset_result(cursor)
+        finally:
+            cursor.close()
+        return result
 
     def connect(self, connection, parameters={}):
         db_prefix = parameters.get("db_prefix", "")
@@ -912,21 +919,6 @@ class PgSQLConnection(object):
         # connection object (no need to retrieve it again
         # from the data source) then returns it to the caller
         self._encoding = result
-        return result
-
-    def get_charset(self):
-        # retrieves the query to be used in the retrieval of the
-        # character set and the collation of the connection and
-        # executes it, retrieving them for the current connection
-        query = self._charset_query()
-        cursor = self._execute_query(query)
-        try:
-            result = self._charset_result(cursor)
-        finally:
-            cursor.close()
-
-        # returns the character set and the collation of the
-        # connection (eg: UTF8) to the caller method
         return result
 
     def _database_encoding_query(self, database_name):

@@ -112,10 +112,17 @@ class SQLiteEngine(object):
         return db_insensitive_collate
 
     def get_connection_charset(self):
+        # runs the query of the connection through the engine, as
+        # the other queries of the engine (eg: logged)
         connection = self.entity_manager.get_connection()
         _connection = connection._connection
-        charset = _connection.get_charset()
-        return charset
+        query = _connection._charset_query()
+        cursor = self.execute_query(query)
+        try:
+            result = _connection._charset_result(cursor)
+        finally:
+            cursor.close()
+        return result
 
     def connect(self, connection, parameters={}):
         file_path = parameters.get("file_path", None)
@@ -704,21 +711,6 @@ class SQLiteConnection(object):
         if not self.file_path:
             return None
         return os.path.basename(self.file_path)
-
-    def get_charset(self):
-        # retrieves the query to be used in the retrieval of the
-        # character set of the connection and executes it, SQLite
-        # having no collation of the connection
-        query = self._charset_query()
-        cursor = self._execute_query(query)
-        try:
-            result = self._charset_result(cursor)
-        finally:
-            cursor.close()
-
-        # returns the character set (eg: UTF-8) and the collation
-        # (none) of the connection to the caller method
-        return result
 
     def _charset_query(self):
         # creates the query for the retrieval of the character set
