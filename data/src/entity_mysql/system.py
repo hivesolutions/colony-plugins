@@ -179,63 +179,39 @@ class MySQLEngine(object):
 
     def get_database_collation(self):
         connection = self.entity_manager.get_connection()
-        query = self._database_collation_query(connection._database)
-        cursor = self.execute_query(query)
-        try:
-            result = self._database_collation_result(cursor)
-        finally:
-            cursor.close()
-        return result
+        _connection = connection._connection
+        collation = _connection.get_database_collation()
+        return collation
 
     def get_insensitive_collate(self):
-        # checks if the current connection already contains the insensitive
-        # collation set (resolved before) for such cases the retrieval is
-        # immediate, as it's used by every case insensitive filter, note that
-        # a new connection (eg: to another database) resolves it again
-        connection = self.entity_manager.get_connection()
-        _connection = connection._connection
-        if hasattr(_connection, "_insensitive_collate"):
-            return _connection._insensitive_collate
-
         # retrieves the character set of the connection (the one of the
-        # database) and the insensitive collation from the configuration,
-        # an (explicitly) empty value leaving the collation out of the case
-        # insensitive filters
+        # database) and the default (case insensitive) collation for it,
+        # the one of the database so that the filters compare as the
+        # columns do (using their indexes), used in case there's none in
+        # the configuration, an (explicitly) empty value leaving it out
         encoding = self.get_database_encoding(alias=False)
-        db_collate = colony.conf("DB_COLLATE", None)
+        db_default = self._default_collate(encoding)
+        db_collate = colony.conf("DB_COLLATE", db_default)
         db_insensitive_collate = colony.conf("DB_INSENSITIVE_COLLATE", db_collate)
-
-        # in case there's no collation in the configuration uses the default
-        # one, resolved from the database only in such case (no query when
-        # the collation is set in the configuration)
-        if db_insensitive_collate == None:
-            db_insensitive_collate = self._default_collate(encoding)
-        elif not db_insensitive_collate:
-            db_insensitive_collate = None
+        if not db_insensitive_collate:
+            return None
 
         # verifies that the collation is one of the character set of the
         # connection, as MySQL refuses any other (eg: utf8_general_ci under
         # utf8mb4) failing every case insensitive filter, and if that's not
         # the case falls back to the default collation (with a warning)
-        elif not self._is_collate_of(db_insensitive_collate, encoding):
-            db_default = self._default_collate(encoding)
+        if not self._is_collate_of(db_insensitive_collate, encoding):
             self.mysql_system.warning(
                 "[%s] [invalid collate] %s is not of %s, using %s"
                 % (ENGINE_NAME, db_insensitive_collate, encoding, db_default)
             )
             db_insensitive_collate = db_default
 
-        # names the collation (default or configured) by the legacy name of
-        # its character set (eg: utf8_general_ci), the one used in the
-        # connection, so that both are read the same way by the server (eg:
-        # utf8 as utf8mb3, or as utf8mb4 without UTF8_IS_UTF8MB3 in old mode)
-        if db_insensitive_collate:
-            db_insensitive_collate = self._legacy_collate(db_insensitive_collate)
-
-        # caches the insensitive collation into the current connection
-        # (no need to resolve it again) then returns it to the caller
-        _connection._insensitive_collate = db_insensitive_collate
-        return db_insensitive_collate
+        # names the collation by the legacy name of its character set (eg:
+        # utf8_general_ci), the one used in the connection, so that both are
+        # read the same way by the server (eg: utf8 as utf8mb3, or as utf8mb4
+        # without UTF8_IS_UTF8MB3 in the old mode of MariaDB)
+        return self._legacy_collate(db_insensitive_collate)
 
     def apply_types(self, types_map):
         types_map["text"] = "longtext"
@@ -787,30 +763,6 @@ class MySQLEngine(object):
         # version from the data source
         return server_version
 
-    def _database_collation_query(self, database_name):
-        query = (
-            "select default_collation_name from information_schema.schemata where schema_name = '%s'"
-            % database_name
-        )
-        return query
-
-    def _database_collation_result(self, cursor):
-        # selects all the elements from the cursor the
-        # database collation should be the first element
-        # then closes the cursor
-        try:
-            counts = cursor.fetchall()
-        finally:
-            cursor.close()
-
-        # retrieves the database collation as the first element
-        # of the first retrieved row
-        database_collation = counts[0][0]
-
-        # returns the result of the retrieval of the database
-        # collation from the data source
-        return database_collation
-
     def _collate_query(self):
         # retrieves the insensitive collation of the connection (the one
         # of the database by default) and builds the collate clause with
@@ -1139,6 +1091,12 @@ class MySQLConnection(object):
             elif has_charset and encoding:
                 connection.set_charset(encoding)
 
+            # retrieves the (default) collation of the database while the
+            # connection is known to be open (as the encoding), caching it
+            # for the collation of the case insensitive filters, so that no
+            # query is needed for them (eg: on a lost connection)
+            self.get_database_collation()
+
             # sets the isolation level for the connection as the one defined
             # to be the default one by the "driver"
             self._execute_query(
@@ -1254,11 +1212,19 @@ class MySQLConnection(object):
 
     def get_database_encoding(self, alias=True):
         # checks if the current object already contains the encoding
-        # attribute set (the MySQL specific one), if that's not the case
-        # tries to obtain it from a configuration value and then from
-        # the data source, caching it in the current object
+        # attribute set (the MySQL specific one) and if that's not the
+        # case tries to obtain it from a configuration value and then
+        # from the data source, caching it in the current object
         if not hasattr(self, "_encoding"):
-            self._encoding = self._get_database_encoding()
+            encoding = colony.conf("DB_ENCODING", None)
+            if not encoding:
+                query = self._database_encoding_query(self.database)
+                cursor = self._execute_query(query)
+                try:
+                    encoding = self._database_encoding_result(cursor)
+                finally:
+                    cursor.close()
+            self._encoding = encoding
 
         # tries to resolve any encoding alias so that the
         # encoding is resolved to a standard (Python) value
@@ -1266,6 +1232,28 @@ class MySQLConnection(object):
         if alias:
             encoding = ENCODING_ALIAS.get(encoding, encoding)
         return encoding
+
+    def get_database_collation(self):
+        # checks if the current object already contains the collation
+        # attribute set for such cases the retrieval is immediate
+        if hasattr(self, "_collation"):
+            return self._collation
+
+        # retrieves the query to be used in the retrieval of the
+        # database collation and executes it retrieving the
+        # (default) collation used in the current database
+        query = self._database_collation_query(self.database)
+        cursor = self._execute_query(query)
+        try:
+            result = self._database_collation_result(cursor)
+        finally:
+            cursor.close()
+
+        # caches the database collation into the current
+        # connection object (no need to retrieve it again
+        # from the data source) then returns it to the caller
+        self._collation = result
+        return result
 
     @property
     def connection(self):
@@ -1300,27 +1288,29 @@ class MySQLConnection(object):
         # encoding from the data source
         return database_encoding
 
-    def _get_database_encoding(self):
-        # tries to obtain the encoding to be used in the connection
-        # from a configuration value, if it succeeds the encoding
-        # is returned immediately
-        encoding = colony.conf("DB_ENCODING", None)
-        if encoding:
-            return encoding
+    def _database_collation_query(self, database_name):
+        query = (
+            "select default_collation_name from information_schema.schemata where schema_name = '%s'"
+            % database_name
+        )
+        return query
 
-        # retrieves the query to be used in the retrieval of the
-        # database encoding and executes it retrieving the encoding
-        # used in the current database
-        query = self._database_encoding_query(self.database)
-        cursor = self._execute_query(query)
+    def _database_collation_result(self, cursor):
+        # selects all the elements from the cursor the
+        # database collation should be the first element
+        # then closes the cursor
         try:
-            result = self._database_encoding_result(cursor)
+            counts = cursor.fetchall()
         finally:
             cursor.close()
 
-        # returns the encoding of the current database as named
-        # by MySQL (eg: utf8mb4) to the caller method
-        return result
+        # retrieves the database collation as the first element
+        # of the first retrieved row
+        database_collation = counts[0][0]
+
+        # returns the result of the retrieval of the database
+        # collation from the data source
+        return database_collation
 
     def _execute_query(self, query, connection=None):
         # retrieves the current connection and creates
