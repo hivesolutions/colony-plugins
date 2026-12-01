@@ -563,11 +563,15 @@ class MySQLEngine(object):
             is_valid = is_empty
 
             # verifies if the code is defined as a connection
-            # related value and in case it's tries to reconnect
+            # related value and in case it's tries to reconnect, closing
+            # the cursor while its connection is still open, as some of the
+            # drivers (eg: mysqlclient) fail to close the cursor of a closed
+            # connection, replacing the original error
             if code in CONNECTION_ERRORS:
                 self.mysql_system.warning(
                     "[%s] [%s] [connection lost] %s" % (ENGINE_NAME, database, query)
                 )
+                cursor.close()
                 self.reconnect()
 
             # verifies if the code is defined as a dead lock
@@ -587,11 +591,10 @@ class MySQLEngine(object):
             # in case there's no transaction pending (in the middle of
             # execution) and the connection was lost (and re-opened) tries
             # to re-execute the query with a new cursor, as the current one
-            # belongs to the closed connection, otherwise raises an error,
+            # belonged to the closed connection, otherwise raises an error,
             # indicating the issue with the query, as any other error (eg:
             # interrupted query, illegal mix of collations) would repeat
             if is_valid and code in CONNECTION_ERRORS and retries:
-                cursor.close()
                 return self.execute_query(query, retries=retries - 1)
             # otherwise closes the current cursor and re-raises the exception
             # to the upper layer (for proper handling)

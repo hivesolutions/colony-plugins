@@ -3776,6 +3776,21 @@ class EntityManagerBaseTestCase(colony.ColonyTestCase):
             self.entity_manager.execute("kill connection %d" % connection_id)
             result_set = entity_manager.execute("select connection_id()")
             self.assertNotEqual(result_set[0][0], connection_id)
+            connection_id = result_set[0][0]
+
+            # begins a transaction in the data source and kills its connection
+            # again, verifying that the query is not retried (the transaction
+            # is lost with the connection) and that the error raised is the one
+            # of the lost connection, not the one of closing its cursor
+            entity_manager.begin()
+            self.entity_manager.execute("kill connection %d" % connection_id)
+            try:
+                entity_manager.execute("select connection_id()")
+                error = None
+            except Exception as exception:
+                error = exception
+            self.assertNotEqual(error, None)
+            self.assertEqual(error.args[0], 2013)
         finally:
             entity_manager.close()
 
