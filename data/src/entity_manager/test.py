@@ -3509,6 +3509,157 @@ class EntityManagerBaseTestCase(colony.ColonyTestCase):
         )
         self.assertEqual(len(persons), 2)
 
+    def test_find_like(self):
+        # creates the required entity classes in the data source and a
+        # series of persons with names that cover the like filters, the
+        # case of the names being the one used in the filters (as some of
+        # the engines, eg: PostgreSQL, compare it)
+        self.entity_manager.create(mocks.Person)
+        names = (
+            colony.legacy.u("João Silva"),
+            "Joana Silveira",
+            "Maria Silva",
+            colony.legacy.u("Ana Conceição"),
+            "Joana d'Arc",
+            "Silvana Costa",
+            "12345",
+            "123456",
+        )
+        for index, name in enumerate(names):
+            person = mocks.Person()
+            person.object_id = index + 1
+            person.name = name
+            self.entity_manager.save(person)
+
+        def find(value, filter_type="like", like_type="both"):
+            # retrieves the identifiers of the persons whose name matches the
+            # filter of the provided type for the value (ordered)
+            persons = self.entity_manager.find(
+                mocks.Person,
+                dict(
+                    filters=[
+                        dict(
+                            type=filter_type,
+                            like_type=like_type,
+                            fields=[dict(name="name", value=value)],
+                        )
+                    ],
+                    order_by=(("object_id", "ascending"),),
+                ),
+            )
+            return [person.object_id for person in persons]
+
+        # verifies the like filters with the wildcard on both sides (the
+        # default), on the left side only (ends with), on the right side only
+        # (starts with) and on none of them (the complete value)
+        self.assertEqual(find("Silva"), [1, 3, 6])
+        self.assertEqual(find("Silva", like_type="left"), [1, 3])
+        self.assertEqual(find("Silva", like_type="right"), [6])
+        self.assertEqual(find("Maria Silva", like_type="none"), [3])
+        self.assertEqual(find("Silva", like_type="none"), [])
+
+        # verifies the right (starts with) and left (ends with) like filter
+        # types, that leave out the wildcard of the other side
+        self.assertEqual(find("Joana", filter_type="rlike"), [2, 5])
+        self.assertEqual(find("Costa", filter_type="llike"), [6])
+        self.assertEqual(find("Joana", filter_type="llike"), [])
+
+        # verifies that the words of the value are matched in their order,
+        # with anything in between them, and that an empty value matches
+        # every one of the persons
+        self.assertEqual(find("Joana Silv"), [2])
+        self.assertEqual(find("Silv Joana"), [])
+        self.assertEqual(find(""), [1, 2, 3, 4, 5, 6, 7, 8])
+
+        # verifies that the single character wildcard of the value is used
+        # (eg: values with an exact number of digits)
+        self.assertEqual(find("_____", like_type="none"), [7])
+
+        # verifies that the quotes of the value are escaped, matching
+        # them, and that a value crafted to break out of the string of
+        # the query (with a quote, escaped or not) matches nothing
+        self.assertEqual(find("d'Arc"), [5])
+        self.assertEqual(find("x' or 'a' = 'a"), [])
+        self.assertEqual(find("x\\' or 'a' = 'a"), [])
+
+    def test_find_like_insensitive(self):
+        # the like filters of PostgreSQL compare the case of the values (no
+        # case insensitive collation is used by its engine)
+        engine = self.entity_manager.engine.get_engine_name()
+        if engine == "pgsql":
+            return
+
+        # creates the required entity classes in the data source and
+        # a series of persons with names in different cases and accents
+        self.entity_manager.create(mocks.Person)
+        names = (
+            colony.legacy.u("João Silva"),
+            "joana silveira",
+            "MARIA SILVA",
+            colony.legacy.u("Ana Conceição"),
+        )
+        for index, name in enumerate(names):
+            person = mocks.Person()
+            person.object_id = index + 1
+            person.name = name
+            self.entity_manager.save(person)
+
+        def find(value, like_type="both"):
+            # retrieves the identifiers of the persons whose name matches the
+            # like filter for the value (ordered)
+            persons = self.entity_manager.find(
+                mocks.Person,
+                dict(
+                    filters=[
+                        dict(
+                            type="like",
+                            like_type=like_type,
+                            fields=[dict(name="name", value=value)],
+                        )
+                    ],
+                    order_by=(("object_id", "ascending"),),
+                ),
+            )
+            return [person.object_id for person in persons]
+
+        # saves the global insensitive collation of the configuration, as
+        # it's going to be changed for each of the cases verified next
+        db_insensitive_collate = colony.conf("DB_INSENSITIVE_COLLATE")
+
+        try:
+            # verifies the like filters with the insensitive collation of the
+            # engine (the default one) and with no collation at all (as set
+            # by some of the deployments), in which case the one of the column
+            # is used, both comparing the values the same way
+            for insensitive_collate in (None, ""):
+                if insensitive_collate == None:
+                    colony.conf_r("DB_INSENSITIVE_COLLATE")
+                else:
+                    colony.conf_s("DB_INSENSITIVE_COLLATE", insensitive_collate)
+
+                # verifies that the case of the values is ignored, on both
+                # sides of the comparison and for every type of like filter
+                self.assertEqual(find("silva"), [1, 3])
+                self.assertEqual(find("SILVA"), [1, 3])
+                self.assertEqual(find("JOANA", like_type="right"), [2])
+                self.assertEqual(find("maria silva", like_type="none"), [3])
+
+                # verifies that the accents of the values are ignored under
+                # MySQL (accent insensitive collations) and compared under
+                # SQLite (its case insensitive collation is only of ASCII)
+                accents = engine == "mysql"
+                self.assertEqual(find("joao"), [1] if accents else [])
+                self.assertEqual(find("conceicao"), [4] if accents else [])
+                self.assertEqual(find(colony.legacy.u("JOÃO")), [1] if accents else [])
+                self.assertEqual(find(colony.legacy.u("João")), [1])
+        finally:
+            # restores the global insensitive collation of the configuration
+            # so that no state leaks into the other tests
+            if db_insensitive_collate == None:
+                colony.conf_r("DB_INSENSITIVE_COLLATE")
+            else:
+                colony.conf_s("DB_INSENSITIVE_COLLATE", db_insensitive_collate)
+
     def test_count_with_filters(self):
         # creates the required entity classes in the data source
         self.entity_manager.create(mocks.Person)
