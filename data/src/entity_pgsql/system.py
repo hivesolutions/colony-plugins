@@ -586,8 +586,10 @@ class PgSQLEngine(object):
         # creates the query for the retrieval of the character set
         # and the collation of the connection, the encoding of the
         # client and the collation of the database (PostgreSQL has
-        # no collation specific to the connection)
-        query = "select current_setting('client_encoding'), datcollate from pg_database where datname = current_database()"
+        # no collation specific to the connection), the one of the
+        # locale provider when it's not libc (eg: ICU), read from
+        # the row as its columns depend on the version (15 and 17)
+        query = "select current_setting('client_encoding'), coalesce(to_jsonb(d) ->> 'datlocale', to_jsonb(d) ->> 'daticulocale', d.datcollate) from pg_database d where d.datname = current_database()"
 
         # returns the generated connection charset query
         return query

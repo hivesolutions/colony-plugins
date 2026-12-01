@@ -99,7 +99,7 @@ SQLite (embedded in the process) """
 CONNECTION_CHARSET_QUERIES = dict(
     sqlite="pragma encoding",
     mysql="select @@character_set_connection, @@collation_connection",
-    pgsql="select current_setting('client_encoding'), datcollate from pg_database where datname = current_database()",
+    pgsql="select current_setting('client_encoding'), coalesce(to_jsonb(d) ->> 'datlocale', to_jsonb(d) ->> 'daticulocale', d.datcollate) from pg_database d where d.datname = current_database()",
 )
 """ The queries that retrieve the character set and the collation of
 the connection from the data source, per engine, the encoding of the
