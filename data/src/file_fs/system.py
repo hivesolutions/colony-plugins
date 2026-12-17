@@ -32,6 +32,8 @@ import os
 
 import colony
 
+from . import exceptions
+
 ENGINE_NAME = "fs"
 """ The engine name """
 
@@ -112,9 +114,15 @@ class FileFS(colony.System):
         file_name = file_name.lstrip("/")
 
         # creates the target file path from the base path
-        # and then opens the target file for reading using it
         target_file_path = os.path.join(base_path, file_name)
         target_file_path = os.path.normpath(target_file_path)
+
+        # verifies that the target file path is under the base path
+        # (avoids reaching the files outside of the base path)
+        self._validate_path(base_path, target_file_path, file_name)
+
+        # opens the target file for reading using
+        # the (verified) target file path
         target_file = open(target_file_path, "rb")
 
         # returns the opened target file
@@ -131,9 +139,14 @@ class FileFS(colony.System):
         file_name = file_name.lstrip("/")
 
         # creates the target file path from the base path
-        # and removes it from the file system
         target_file_path = os.path.join(base_path, file_name)
         target_file_path = os.path.normpath(target_file_path)
+
+        # verifies that the target file path is under the base path
+        # (avoids reaching the files outside of the base path)
+        self._validate_path(base_path, target_file_path, file_name)
+
+        # removes the target file from the file system
         os.remove(target_file_path)
 
     def put(self, connection, file_path, file_name):
@@ -150,6 +163,10 @@ class FileFS(colony.System):
         # the complete target file path based on it
         target_file_path = os.path.join(base_path, file_name)
         target_file_path = os.path.normpath(target_file_path)
+
+        # verifies that the target file path is under the base path
+        # (avoids reaching the files outside of the base path)
+        self._validate_path(base_path, target_file_path, file_name)
 
         # retrieves the target directory path and creates
         # if if it does not already exists
@@ -199,6 +216,10 @@ class FileFS(colony.System):
         target_file_path = os.path.join(base_path, file_name)
         target_file_path = os.path.normpath(target_file_path)
 
+        # verifies that the target file path is under the base path
+        # (avoids reaching the files outside of the base path)
+        self._validate_path(base_path, target_file_path, file_name)
+
         # retrieves the target directory path and creates
         # if if it does not already exists
         target_directory_path = os.path.dirname(target_file_path)
@@ -243,6 +264,10 @@ class FileFS(colony.System):
         target_file_path = os.path.join(base_path, file_name)
         target_file_path = os.path.normpath(target_file_path)
 
+        # verifies that the target file path is under the base path
+        # (avoids reaching the files outside of the base path)
+        self._validate_path(base_path, target_file_path, file_name)
+
         # retrieves the target directory path and creates
         # if if it does not already exists
         target_directory_path = os.path.dirname(target_file_path)
@@ -273,6 +298,11 @@ class FileFS(colony.System):
         # creates the full directory name from the base
         # path and the directory name
         full_directory_name = os.path.join(base_path, directory_name)
+        full_directory_name = os.path.normpath(full_directory_name)
+
+        # verifies that the full directory name is under the base path
+        # (avoids reaching the directories outside of the base path)
+        self._validate_path(base_path, full_directory_name, directory_name)
 
         # list the directory entries from the directory
         file_name_list = os.listdir(full_directory_name)
@@ -291,9 +321,15 @@ class FileFS(colony.System):
         file_name = file_name.lstrip("/")
 
         # creates the target file path from the base path
-        # and uses it to retrieve the size of the file (in bytes)
         target_file_path = os.path.join(base_path, file_name)
         target_file_path = os.path.normpath(target_file_path)
+
+        # verifies that the target file path is under the base path
+        # (avoids reaching the files outside of the base path)
+        self._validate_path(base_path, target_file_path, file_name)
+
+        # uses the target file path to retrieve
+        # the size of the file (in bytes)
         return os.path.getsize(target_file_path)
 
     def mtime(self, connection, file_name):
@@ -307,9 +343,15 @@ class FileFS(colony.System):
         file_name = file_name.lstrip("/")
 
         # creates the target file path from the base path
-        # and uses it to retrieve the modification timestamp
         target_file_path = os.path.join(base_path, file_name)
         target_file_path = os.path.normpath(target_file_path)
+
+        # verifies that the target file path is under the base path
+        # (avoids reaching the files outside of the base path)
+        self._validate_path(base_path, target_file_path, file_name)
+
+        # uses the target file path to retrieve
+        # the modification timestamp of the file
         return os.path.getmtime(target_file_path)
 
     def exists(self, connection, file_name):
@@ -323,9 +365,15 @@ class FileFS(colony.System):
         file_name = file_name.lstrip("/")
 
         # creates the target file path from the base path
-        # and uses it to verify if the file exists
         target_file_path = os.path.join(base_path, file_name)
         target_file_path = os.path.normpath(target_file_path)
+
+        # verifies that the target file path is under the base path
+        # (avoids reaching the files outside of the base path)
+        self._validate_path(base_path, target_file_path, file_name)
+
+        # uses the target file path to verify
+        # if the file exists
         return os.path.exists(target_file_path)
 
     def exists_directory(self, connection, directory_name):
@@ -339,9 +387,49 @@ class FileFS(colony.System):
         directory_name = directory_name.lstrip("/")
 
         # creates the full directory name from the base path
-        # and uses it to verify if the directory exists
         full_directory_name = os.path.join(base_path, directory_name)
+        full_directory_name = os.path.normpath(full_directory_name)
+
+        # verifies that the full directory name is under the base path
+        # (avoids reaching the directories outside of the base path)
+        self._validate_path(base_path, full_directory_name, directory_name)
+
+        # uses the full directory name to verify
+        # if the directory exists
         return os.path.isdir(full_directory_name)
+
+    def _validate_path(self, base_path, target_path, name):
+        """
+        Validates that the provided (normalized) target path is either
+        the base path or a path under it, raising an exception otherwise,
+        so that no file outside of the base path is ever reached by the
+        engine (eg: through relative path segments).
+
+        The validation is lexical, using the normalized paths, so that
+        the symbolic links under the base path are still followed.
+
+        :type base_path: String
+        :param base_path: The base path of the file system persistence,
+        under which the target path must be contained.
+        :type target_path: String
+        :param target_path: The normalized target path, resolved from the
+        base path and the name, that is going to be validated.
+        :type name: String
+        :param name: The name of the file or directory, relative to the
+        base path, used in the message of the raised exception.
+        """
+
+        # normalizes the base path and returns immediately in case the
+        # target path is either the base path or a path under it
+        base_path = os.path.normpath(base_path)
+        if target_path == base_path:
+            return
+        if target_path.startswith(os.path.join(base_path, "")):
+            return
+
+        # raises an invalid path exception as the target path resolves
+        # to a location outside of the base path (must not be reached)
+        raise exceptions.InvalidPath("outside of base path: %s" % name)
 
 
 class FsConnection(object):
