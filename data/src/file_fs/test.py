@@ -196,6 +196,43 @@ class FileFSTestCase(colony.ColonyTestCase):
         )
         self.assertEqual(os.path.exists(os.path.join(self.temp_path, "images")), False)
 
+    def test_put_data_relative(self):
+        cwd = os.getcwd()
+        try:
+            # changes the current working directory to the base path and
+            # uses a base path that is relative to it, normalized to the
+            # current directory (`.`) as one with no context name would be
+            os.chdir(self.base_path)
+            connection = mocks.MockConnection(system.FsConnection("", "./"))
+            self.plugin.put_data(connection, b"hello", "images/hello.txt")
+
+            self.assertEqual(self.plugin.exists(connection, "images/hello.txt"), True)
+            self.assertEqual(
+                os.path.exists(os.path.join(self.base_path, "images", "hello.txt")),
+                True,
+            )
+
+            # verifies that the data can't be written outside of the
+            # relative base path, nor reach the files outside of it
+            self.assertRaises(
+                exceptions.InvalidPath,
+                self.plugin.put_data,
+                connection,
+                b"hello",
+                "../images/hello.txt",
+            )
+            self.assertRaises(
+                exceptions.InvalidPath,
+                self.plugin.exists,
+                connection,
+                "../default_other/secret.txt",
+            )
+            self.assertEqual(
+                os.path.exists(os.path.join(self.temp_path, "images")), False
+            )
+        finally:
+            os.chdir(cwd)
+
     def test_list(self):
         self.plugin.put_data(self.connection, b"hello", "images/hello.txt")
         self.plugin.put_data(self.connection, b"world", "images/world.txt")

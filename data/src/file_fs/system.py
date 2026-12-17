@@ -405,8 +405,9 @@ class FileFS(colony.System):
         so that no file outside of the base path is ever reached by the
         engine (eg: through relative path segments).
 
-        The validation is lexical, using the normalized paths, so that
-        the symbolic links under the base path are still followed.
+        The validation is lexical, using the absolute (and normalized)
+        paths, so that the symbolic links under the base path are still
+        followed and a relative base path (eg: `.`) is supported.
 
         :type base_path: String
         :param base_path: The base path of the file system persistence,
@@ -419,9 +420,12 @@ class FileFS(colony.System):
         base path, used in the message of the raised exception.
         """
 
-        # normalizes the base path and returns immediately in case the
-        # target path is either the base path or a path under it
-        base_path = os.path.normpath(base_path)
+        # converts both paths into their absolute (and normalized) forms and
+        # returns immediately in case the target path is either the base path
+        # or a path under it, the relative paths being resolved against the
+        # current working directory, as the file system does
+        base_path = os.path.abspath(base_path)
+        target_path = os.path.abspath(target_path)
         if target_path == base_path:
             return
         if target_path.startswith(os.path.join(base_path, "")):
