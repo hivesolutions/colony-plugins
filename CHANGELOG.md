@@ -76,6 +76,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+* Files of the file system storage engine can no longer be read, written or removed outside of its storage folder - [hivesolutions/omni#522](https://github.com/hivesolutions/omni/issues/522)
 * Texts with emoji can now be saved and searched on MySQL and MariaDB databases, instead of failing or being stored as question marks - [#83](https://github.com/hivesolutions/colony-plugins/issues/83)
 * Lost connections to MySQL and MariaDB databases are now replaced by new ones, instead of failing the query that found them lost - [#83](https://github.com/hivesolutions/colony-plugins/issues/83)
 * Listing filters of JSON requests now include the filters of their JSON data once it's read (eg: the ones set by the controllers), together with the ones of the query string
