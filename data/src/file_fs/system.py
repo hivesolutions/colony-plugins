@@ -302,7 +302,9 @@ class FileFS(colony.System):
 
         # verifies that the full directory name is under the base path
         # (avoids reaching the directories outside of the base path)
-        self._validate_path(base_path, full_directory_name, directory_name)
+        self._validate_path(
+            base_path, full_directory_name, directory_name, allow_base=True
+        )
 
         # list the directory entries from the directory
         file_name_list = os.listdir(full_directory_name)
@@ -392,18 +394,21 @@ class FileFS(colony.System):
 
         # verifies that the full directory name is under the base path
         # (avoids reaching the directories outside of the base path)
-        self._validate_path(base_path, full_directory_name, directory_name)
+        self._validate_path(
+            base_path, full_directory_name, directory_name, allow_base=True
+        )
 
         # uses the full directory name to verify
         # if the directory exists
         return os.path.isdir(full_directory_name)
 
-    def _validate_path(self, base_path, target_path, name):
+    def _validate_path(self, base_path, target_path, name, allow_base=False):
         """
-        Validates that the provided (normalized) target path is either
-        the base path or a path under it, raising an exception otherwise,
-        so that no file outside of the base path is ever reached by the
-        engine (eg: through relative path segments).
+        Validates that the provided (normalized) target path is a path
+        under the base path (or the base path itself, when allowed),
+        raising an exception otherwise, so that no file outside of the
+        base path is ever reached by the engine (eg: through relative
+        path segments), nor the base path removed or written as a file.
 
         The validation is lexical, using the absolute (and normalized)
         paths, so that the symbolic links under the base path are still
@@ -418,16 +423,27 @@ class FileFS(colony.System):
         :type name: String
         :param name: The name of the file or directory, relative to the
         base path, used in the message of the raised exception.
+        :type allow_base: bool
+        :param allow_base: If the base path itself is accepted as the
+        target path, as in the directory operations (eg: its listing).
         """
 
-        # converts both paths into their absolute (and normalized) forms and
-        # returns immediately in case the target path is either the base path
-        # or a path under it, the relative paths being resolved against the
-        # current working directory, as the file system does
+        # converts both paths into their absolute (and normalized) forms, the
+        # relative paths being resolved against the current working directory,
+        # as the file system does
         base_path = os.path.abspath(base_path)
         target_path = os.path.abspath(target_path)
+
+        # verifies if the target path is the base path itself, returning in
+        # case it's allowed and raising an invalid path exception otherwise,
+        # as the base path is not a file (eg: it must never be removed)
         if target_path == base_path:
-            return
+            if allow_base:
+                return
+            raise exceptions.InvalidPath("base path itself: %s" % name)
+
+        # returns immediately in case the target path is a path under
+        # the base path, as it's part of the file system persistence
         if target_path.startswith(os.path.join(base_path, "")):
             return
 

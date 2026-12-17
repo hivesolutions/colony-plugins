@@ -134,6 +134,22 @@ class FileFSTestCase(colony.ColonyTestCase):
             os.path.exists(os.path.join(self.temp_path, "secret.txt")), True
         )
 
+        # verifies that the base path itself can't be removed, through any
+        # of the names that resolve to it, the base path being kept
+        for name in ("", "/", ".", "images/.."):
+            self.assertRaises(
+                exceptions.InvalidPath, self.plugin.delete, self.connection, name
+            )
+        self.assertEqual(os.path.isdir(self.base_path), True)
+
+        raised = False
+        try:
+            self.plugin.delete(self.connection, "images/..")
+        except exceptions.InvalidPath as exception:
+            raised = True
+            self.assertEqual(exception.message, "base path itself: images/..")
+        self.assertEqual(raised, True)
+
     def test_put(self):
         source_path = self._write_outside("source.txt", b"hello")
         self.plugin.put(self.connection, source_path, "images/hello.txt")
@@ -195,6 +211,17 @@ class FileFSTestCase(colony.ColonyTestCase):
             "../images/hello.txt",
         )
         self.assertEqual(os.path.exists(os.path.join(self.temp_path, "images")), False)
+
+        # verifies that the data can't be written as the base path itself
+        for name in ("", "images/.."):
+            self.assertRaises(
+                exceptions.InvalidPath,
+                self.plugin.put_data,
+                self.connection,
+                b"hello",
+                name,
+            )
+        self.assertEqual(os.path.isdir(self.base_path), True)
 
     def test_put_data_relative(self):
         cwd = os.getcwd()
@@ -296,6 +323,12 @@ class FileFSTestCase(colony.ColonyTestCase):
         # under the base path are accepted, as the path is normalized
         self.assertEqual(
             self.plugin.exists(self.connection, "images/../images/hello.txt"), True
+        )
+
+        # verifies that the base path itself is not verified as a file, its
+        # existence being verified as the one of a directory instead
+        self.assertRaises(
+            exceptions.InvalidPath, self.plugin.exists, self.connection, ""
         )
 
         # verifies that the existence of a file outside of the base path
