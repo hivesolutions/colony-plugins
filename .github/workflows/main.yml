@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     container: python:${{ matrix.python-version }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - run: python --version
       - run: pip install -r requirements.txt
         if: matrix.python-version != '2.7'
@@ -56,7 +56,7 @@ jobs:
     runs-on: ubuntu-latest
     container: pypy:${{ matrix.python-version }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - run: pypy --version
       - run: pip install -r requirements.txt
         if: matrix.python-version != '2.7'
@@ -87,7 +87,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     container: python:${{ matrix.python-version }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - run: python --version
       - run: pip install -r requirements.txt
       - run: python setup.py test
@@ -110,7 +110,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     container: pypy:${{ matrix.python-version }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - run: pypy --version
       - run: pip install -r requirements.txt
       - run: pypy setup.py test
@@ -136,7 +136,7 @@ jobs:
         ]
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
@@ -165,7 +165,7 @@ jobs:
         ]
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
@@ -203,7 +203,7 @@ jobs:
           --health-timeout 5s
           --health-retries 20
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - run: python --version
       - run: apt-get update && apt-get install -y mariadb-client
       - run: pip install -r requirements.txt pymysql
@@ -240,7 +240,7 @@ jobs:
           --health-timeout 5s
           --health-retries 20
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - run: python --version
       - run: apt-get update && apt-get install -y postgresql-client
       - run: pip install -r requirements.txt psycopg2-binary
