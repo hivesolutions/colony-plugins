@@ -26,21 +26,34 @@ jobs:
         ]
     runs-on: ubuntu-latest
     container: python:${{ matrix.python-version }}
+
     steps:
-      - uses: actions/checkout@v7
-      - run: python --version
-      - run: pip install -r requirements.txt
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Show Python version
+        run: python --version
+
+      - name: Install dependencies
         if: matrix.python-version != '2.7'
-      - run: pip install -r requirements.py2.txt
+        run: pip install -r requirements.txt
+
+      - name: Install Python 2 dependencies
         if: matrix.python-version == '2.7'
-      - run: |
+        run: pip install -r requirements.py2.txt
+
+      - name: Check formatting
+        if: matrix.python-version == '3.15'
+        run: |
           pip install black
           black . --check
-        if: matrix.python-version == '3.15'
-      - run: python setup.py test
+
+      - name: Run setup.py tests
+        run: python setup.py test
         env:
           HTTPBIN: httpbin.bemisc.com
           PLUGIN_PATH: ./*/src;./*/*src
+
   build-pypy:
     name: Build PyPy
     timeout-minutes: 10
@@ -56,21 +69,34 @@ jobs:
         ]
     runs-on: ubuntu-latest
     container: pypy:${{ matrix.python-version }}
+
     steps:
-      - uses: actions/checkout@v7
-      - run: pypy --version
-      - run: pip install -r requirements.txt
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Show PyPy version
+        run: pypy --version
+
+      - name: Install dependencies
         if: matrix.python-version != '2.7'
-      - run: pip install -r requirements.py2.txt
+        run: pip install -r requirements.txt
+
+      - name: Install Python 2 dependencies
         if: matrix.python-version == '2.7'
-      - run: |
+        run: pip install -r requirements.py2.txt
+
+      - name: Check formatting
+        if: matrix.python-version == '3.15'
+        run: |
           pip install black
           black . --check
-        if: matrix.python-version == '3.15'
-      - run: pypy setup.py test
+
+      - name: Run setup.py tests
+        run: pypy setup.py test
         env:
           HTTPBIN: httpbin.bemisc.com
           PLUGIN_PATH: ./*/src;./*/*src
+
   build-arm:
     name: Build ARM
     timeout-minutes: 10
@@ -88,14 +114,23 @@ jobs:
         ]
     runs-on: ubuntu-24.04-arm
     container: python:${{ matrix.python-version }}
+
     steps:
-      - uses: actions/checkout@v7
-      - run: python --version
-      - run: pip install -r requirements.txt
-      - run: python setup.py test
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Show Python version
+        run: python --version
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run setup.py tests
+        run: python setup.py test
         env:
           HTTPBIN: httpbin.bemisc.com
           PLUGIN_PATH: ./*/src;./*/*src
+
   build-pypy-arm:
     name: Build PyPy ARM
     timeout-minutes: 10
@@ -111,14 +146,23 @@ jobs:
         ]
     runs-on: ubuntu-24.04-arm
     container: pypy:${{ matrix.python-version }}
+
     steps:
-      - uses: actions/checkout@v7
-      - run: pypy --version
-      - run: pip install -r requirements.txt
-      - run: pypy setup.py test
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Show PyPy version
+        run: pypy --version
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run setup.py tests
+        run: pypy setup.py test
         env:
           HTTPBIN: httpbin.bemisc.com
           PLUGIN_PATH: ./*/src;./*/*src
+
   build-windows:
     name: Build Windows
     timeout-minutes: 10
@@ -138,21 +182,34 @@ jobs:
           "3.15"
         ]
     runs-on: windows-latest
+
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
-      - run: python --version
-      - run: pip install -r requirements.txt
-      - run: |
+
+      - name: Show Python version
+        run: python --version
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Check formatting
+        if: matrix.python-version == '3.15'
+        run: |
           pip install black
           black . --check
-        if: matrix.python-version == '3.15'
-      - run: python setup.py test
+
+      - name: Run setup.py tests
+        run: python setup.py test
         env:
           HTTPBIN: httpbin.bemisc.com
           PLUGIN_PATH: ./*/src;./*/*src
+
   build-macos:
     name: Build macOS
     timeout-minutes: 10
@@ -168,21 +225,34 @@ jobs:
           "3.15"
         ]
     runs-on: macos-latest
+
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
-      - run: python --version
-      - run: pip install -r requirements.txt
-      - run: |
+
+      - name: Show Python version
+        run: python --version
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Check formatting
+        if: matrix.python-version == '3.15'
+        run: |
           pip install black
           black . --check
-        if: matrix.python-version == '3.15'
-      - run: python setup.py test
+
+      - name: Run setup.py tests
+        run: python setup.py test
         env:
           HTTPBIN: httpbin.bemisc.com
           PLUGIN_PATH: ./*/src;./*/*src
+
   build-mariadb:
     name: Build MariaDB
     timeout-minutes: 10
@@ -207,12 +277,22 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+
     steps:
-      - uses: actions/checkout@v7
-      - run: python --version
-      - run: apt-get update && apt-get install -y mariadb-client
-      - run: pip install -r requirements.txt pymysql
-      - run: python setup.py test
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Show Python version
+        run: python --version
+
+      - name: Install MariaDB client
+        run: apt-get update && apt-get install -y mariadb-client
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt pymysql
+
+      - name: Run setup.py tests
+        run: python setup.py test
         env:
           DB_ENGINE: mysql
           DB_HOST: mariadb
@@ -221,6 +301,7 @@ jobs:
           DB_NAME: colony
           HTTPBIN: httpbin.bemisc.com
           PLUGIN_PATH: ./*/src;./*/*src
+
   build-postgres:
     name: Build PostgreSQL
     timeout-minutes: 10
@@ -245,12 +326,22 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+
     steps:
-      - uses: actions/checkout@v7
-      - run: python --version
-      - run: apt-get update && apt-get install -y postgresql-client
-      - run: pip install -r requirements.txt psycopg2-binary
-      - run: python setup.py test
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Show Python version
+        run: python --version
+
+      - name: Install PostgreSQL client
+        run: apt-get update && apt-get install -y postgresql-client
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt psycopg2-binary
+
+      - name: Run setup.py tests
+        run: python setup.py test
         env:
           DB_ENGINE: pgsql
           DB_HOST: postgres

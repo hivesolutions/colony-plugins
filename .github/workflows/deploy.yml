@@ -12,18 +12,30 @@ jobs:
         python-version: [2.7]
     runs-on: ubuntu-latest
     container: python:${{ matrix.python-version }}
+
     steps:
-      - uses: actions/checkout@v7
-      - run: python --version
-      - run: pip install -r requirements.txt
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Show Python version
+        run: python --version
+
+      - name: Install dependencies
         if: matrix.python-version != '2.7'
-      - run: pip install -r requirements.py2.txt
+        run: pip install -r requirements.txt
+
+      - name: Install Python 2 dependencies
         if: matrix.python-version == '2.7'
-      - run: python setup.py test
+        run: pip install -r requirements.py2.txt
+
+      - name: Run setup.py tests
+        run: python setup.py test
         env:
           HTTPBIN: httpbin.bemisc.com
           PLUGIN_PATH: ./*/src;./*/*src
-      - run: cpm upload "./*/*/*_plugin.py"
+
+      - name: Publish plugins to CPM
+        run: cpm upload "./*/*/*_plugin.py"
         env:
           REPO_URL_COLONY: https://colony.bemisc.com/
           REPO_USERNAME: ${{ secrets.COLONY_REPO_USERNAME }}
