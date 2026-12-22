@@ -75,6 +75,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Relations of the entities that are loaded but empty are no longer loaded again unless the reload is forced - [#69](https://github.com/hivesolutions/colony-plugins/issues/69)
 * Python release candidate removed from the continuous integration pipeline
 * Latest version of the checkout action in the CI workflows
+* Python 3.15 in the continuous integration pipeline
 
 ### Fixed
 
