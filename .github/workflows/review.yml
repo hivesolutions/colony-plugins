@@ -77,8 +77,8 @@ jobs:
                Python 2.7 and on Python 3.13 alike (without relying on the order
                of the keys of a dict, which Python 2.7 and 3.5 do not keep), no
                type annotations in the `.py` files (they belong in `.pyi` files),
-               the black formatting, the CRLF line endings of the files kept as
-               they are, `not item in list` and `item == None`, the commenting
+               the black formatting, LF as the line ending of
+               every file, `not item in list` and `item == None`, the commenting
                style of the project, and the version of `setup.py` not bumped.
             4. Tests: the new and changed code covered by tests written like the
                existing ones, in the `test.py` of the module with its mocks in
